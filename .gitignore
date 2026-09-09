@@ -3,3 +3,4 @@ zips
 data
 .env
 .venv
+__pycache__
