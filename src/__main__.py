@@ -1,6 +1,10 @@
+from .chunking import PythonChunker
+
 from typing import List
+
 import glob
 import ast
+import sys
 print("\nPrograma Ejecutado\n")
 
 
@@ -20,4 +24,22 @@ def search_files() -> None:
         print("children: " + str([x for x in ast.iter_child_nodes(node)]) + "\\n")
         i+=1
 
-search_files()
+def main() -> None:
+
+    paths = ["data/raw/vllm-0.10.1/vllm/engine/llm_engine.py",
+             "data/raw/vllm-0.10.1/vllm/engine/metrics_types.py",
+             "data/raw/vllm-0.10.1/vllm/engine/protocol.py"]
+    for path in paths:
+        print("\n",path)
+        with open (path, "r") as f:
+            py_chunker = PythonChunker(f.read(), path)
+            try:
+                py_chunker.parse()
+                py_chunker.chunking()
+
+            except SyntaxError: # Esto hay que gestionarlo en indexer.py el que pasa con un archivo mal
+                sys.exit(f"Error in file '{py_chunker.path}'")
+
+
+if __name__=="__main__":
+    main()
