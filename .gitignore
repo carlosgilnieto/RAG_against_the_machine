@@ -1,7 +1,12 @@
 subject.md
 zips
 data
+
 .env
 .venv
+
 __pycache__
 .mypy_cache
+
+chunk_test
+output.txt

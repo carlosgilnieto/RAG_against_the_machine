@@ -26,16 +26,17 @@ def search_files() -> None:
 
 def main() -> None:
 
-    paths = ["data/raw/vllm-0.10.1/vllm/engine/llm_engine.py",
-             "data/raw/vllm-0.10.1/vllm/engine/metrics_types.py",
-             "data/raw/vllm-0.10.1/vllm/engine/protocol.py"]
+    paths = ["data/raw/vllm-0.10.1/vllm/engine/llm_engine.py"]
+            #  "data/raw/vllm-0.10.1/vllm/engine/metrics_types.py",
+            #  "data/raw/vllm-0.10.1/vllm/engine/protocol.py"]
     for path in paths:
-        print("\n",path)
+        print("\nOpen ",path)
         with open (path, "r") as f:
             py_chunker = PythonChunker(f.read(), path)
             try:
-                py_chunker.parse()
-                py_chunker.chunking()
+                tree = py_chunker.parse()
+                py_chunker.chunking(tree)
+                # py_chunker.generate_chunk_files() # Crea archivos .txt con los chunks guardados
 
             except SyntaxError: # Esto hay que gestionarlo en indexer.py el que pasa con un archivo mal
                 sys.exit(f"Error in file '{py_chunker.path}'")
