@@ -46,7 +46,7 @@ class PythonChunker:
                     print(self.original_txt[self.get_first_char_index(unit):self.get_first_char_index(unit) + 20],"...")
                     if not self.check_unit(unit, first_index, last_index):
                         raise ValueError("Chunking wrong formated")
-
+                    
                     
                     # Aqui va la logica de corte de texto
             else:
