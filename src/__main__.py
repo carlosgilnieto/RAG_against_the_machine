@@ -36,7 +36,7 @@ def main() -> None:
             try:
                 tree = py_chunker.parse()
                 py_chunker.chunking(tree)
-                # py_chunker.generate_chunk_files() # Crea archivos .txt con los chunks guardados
+                py_chunker.generate_chunk_files() # Crea archivos .txt con los chunks guardados
 
             except SyntaxError: # Esto hay que gestionarlo en indexer.py el que pasa con un archivo mal
                 sys.exit(f"Error in file '{py_chunker.path}'")
