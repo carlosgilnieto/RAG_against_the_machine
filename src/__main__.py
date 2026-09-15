@@ -1,4 +1,4 @@
-from .chunking import PythonChunker
+from .chunking import PythonChunker, MdChunker
 
 from typing import List
 
@@ -26,20 +26,25 @@ def search_files() -> None:
 
 def main() -> None:
 
-    paths = ["data/raw/vllm-0.10.1/vllm/engine/llm_engine.py"]
+    # paths = ["data/raw/vllm-0.10.1/vllm/engine/llm_engine.py"]
             #  "data/raw/vllm-0.10.1/vllm/engine/metrics_types.py",
             #  "data/raw/vllm-0.10.1/vllm/engine/protocol.py"]
+    
+    paths = ["data/raw/vllm-0.10.1/docs/configuration/optimization.md"]
+
     for path in paths:
         print("\nOpen ",path)
-        with open (path, "r") as f:
-            py_chunker = PythonChunker(f.read(), path)
-            try:
-                tree = py_chunker.parse()
-                py_chunker.chunking(tree)
-                py_chunker.generate_chunk_files() # Crea archivos .txt con los chunks guardados
+        with open(path, "r") as f:
+            chunker = MdChunker(f.read(), path)
+            chunker.chunk()
+            # py_chunker = PythonChunker(f.read(), path)
+            # try:
+            #     tree = py_chunker.parse()
+            #     py_chunker.chunking(tree)
+            #     py_chunker.generate_chunk_files() # Crea archivos .txt con los chunks guardados
 
-            except SyntaxError: # Esto hay que gestionarlo en indexer.py el que pasa con un archivo mal
-                sys.exit(f"Error in file '{py_chunker.path}'")
+            # except SyntaxError: # Esto hay que gestionarlo en indexer.py el que pasa con un archivo mal
+            #     sys.exit(f"Error in file '{py_chunker.path}'")
 
 
 if __name__=="__main__":
