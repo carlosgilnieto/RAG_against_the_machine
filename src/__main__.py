@@ -29,7 +29,7 @@ def main() -> None:
     # paths = ["data/raw/vllm-0.10.1/vllm/engine/llm_engine.py"]
             #  "data/raw/vllm-0.10.1/vllm/engine/metrics_types.py",
             #  "data/raw/vllm-0.10.1/vllm/engine/protocol.py"]
-    
+
     paths = ["data/raw/vllm-0.10.1/docs/configuration/optimization.md"]
 
     for path in paths:
@@ -37,6 +37,7 @@ def main() -> None:
         with open(path, "r") as f:
             chunker = MdChunker(f.read(), path)
             chunker.chunk()
+            chunker.generate_chunk_files()
             # py_chunker = PythonChunker(f.read(), path)
             # try:
             #     tree = py_chunker.parse()

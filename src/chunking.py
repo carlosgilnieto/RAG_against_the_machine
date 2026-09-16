@@ -1,5 +1,5 @@
 import ast
-from re import Match, compile, match
+import re
 
 from typing import Union, List, Optional, Tuple
 from .data_models import MinimalSource
@@ -191,6 +191,7 @@ class ChunkBuilder:
         """
         Comprueba si el tamaño de la unidad es mayor que limite de chunk
         """
+        print(f"{unit_size} > {self.size_limit}")
         return unit_size > self.size_limit
 
     def will_fit(self, last_index: int) -> bool:
@@ -203,27 +204,28 @@ class ChunkBuilder:
 #endregion
 
 
-class MdChunker_Old:
-    def __init__(self, txt: str, path: str,
-                 chunk_size_limit: int = 2000):
-        self.original_txt = txt
-        self.path = path
+class MdNode:
+    def __init__(self, lvl: int, start: int, header: str):
+        self.lvl: int = lvl
 
-        self.start_offsets: List[int] = [0]
+        self.header = header
+        self.start_index: int = start
+        self.last_index: Optional[int] = None
 
-        self.chunk_size_limit: int = chunk_size_limit
-        self.chunks: List[MinimalSource] = []
+        self.body_lines: List[str] = []
 
-    def parse(self) -> List[str]:
-        self.calculate_file_start_offsets()
+        self.childrens: List[MdNode] = None
 
-    def calculate_file_start_offsets(self) -> None:
-        """
-        Recorre todo el archivo y calcula la pos del primer caracter por linea
-        """
-        lines = self.original_txt.splitlines()
-        for line in lines:
-            self.start_offsets.append(self.start_offsets[-1] + len(line) + 1)
+    def __str__(self):
+        return self.header
+
+    def add_line(self, line: str) -> None:
+        self.body_lines.append(line)
+
+    def add_children(self, node: 'MdNode') -> None:
+        if not self.childrens:
+            self.childrens = []
+        self.childrens.append(node)
 
 
 class MdChunker(Chunker):
@@ -231,86 +233,159 @@ class MdChunker(Chunker):
                  chunk_size_limit=2000):
         super().__init__(txt, path, chunk_size_limit)
 
+        self.header_pattern = re.compile(r'^(#{1,6})\s+(.*)')
+        self.code_pattern = re.compile(r'^\s*```')
+        self.chunks: List[MinimalSource] = []
+
     def chunk(self) -> List[MinimalSource]:
         self.start_offsets = self.calculate_file_start_offsets()
-        self.chunks = [...]
+        tree = self.parse()
+        self.chunking(tree)
         return self.chunks
 
-    def parse(self):
+    def chunking(self, tree: List[MdNode]) -> None:
+
+        builder = ChunkBuilder(self.chunk_size_limit)
+
+        for node in tree:
+            print(node)
+            if builder.exceeds_limit(self.get_unit_size(node)): # Si la unidad es más grande que el limite de chunk
+                if builder.get_size() > 0:
+                    self.save_chunk(builder)
+                builder = ChunkBuilder(self.chunk_size_limit)
+
+                if node.childrens:                    
+                    self.chunking(node.childrens)
+                else:
+                    #bucle para dividir por el limite de chunk
+                    self.chunking_by_lenght(node)
+
+            else:
+                if not builder.will_fit(self.get_last_char_index(node)): # Si la unidad NO tiene espacio en el chunk
+                    if builder.get_size() > 0:
+                        self.save_chunk(builder)
+                    builder = ChunkBuilder(self.chunk_size_limit)
+
+                builder.add_unit(self.get_first_char_index(node),
+                                 self.get_last_char_index(node))
+        if builder.get_size() > 0:
+            self.save_chunk(builder)
+
+    def chunking_by_lenght(self, node: MdNode) -> None:
+        last_index = self.get_last_char_index(node)
+        first_index = self.get_first_char_index(node)
+        limit_index = first_index
+
+        while (limit_index < last_index):
+            limit_index += self.chunk_size_limit
+            builder = ChunkBuilder(self.chunk_size_limit)
+            builder.add_unit(first_index, min(limit_index, last_index))
+            self.save_chunk(builder)
+            first_index = limit_index
+
+    def save_chunk(self, builder: 'ChunkBuilder') -> None:
+        """Crea un MinimalSource"""
+        first_index = builder.first_index
+        last_index = builder.last_index
+        print(f"Save Chunk[{len(self.chunks)}] ({last_index - first_index}/{self.chunk_size_limit})[{first_index}:{last_index}]")
+        self.chunks.append(builder.to_minimal_source(self.path))
+
+    def parse(self) -> List[MdNode]:
         """
         Divide el texto en encabezados y asigna los hijos de mayor a menor nivel
         Tambien añade bloques de código al texto
         """
-        stack: List[MdNode] = []
+        stack: List[MdNode] = [MdNode(0, 0, "START")]
         in_code_block: bool = False # Cambia si la linea empieza por ```
 
-        for line, i in enumerate(self.original_txt.splitlines()):
-
+        for i, line in enumerate(self.original_txt.splitlines()):
             # Si la linea es de inicio bloque código, cambia la variable hasta que se encuentre otra
             if self.is_code_block(line):
                 in_code_block = not in_code_block
 
             # Si se está en un bloque de codigo se añade la linea directamente
-            if in_code_block:
-                stack[-1].add_line(line)
-
-            else:
+            elif not in_code_block:
                 # Se Comprueba si la linea es un encabezado
-                match_header = self.is_header(line)
+                match_header = self.header_pattern.match(line)
                 if match_header:
-                    body = self.add_node(i + 1, match_header)
-                    stack.append[body]
-                else:
-                    if len()
-                    stack[-1].add_line(line)
+                    newLvl = len(match_header.group(1))
 
-    def add_node(self, line_n: int, match_header: Match[str]) -> 'MdNode':
-        return MdNode(lvl=match_header.group(1),
-                      header=match_header.group(2),
-                      start=self.start_offsets[line_n + 1])
+                    while stack and stack[-1].lvl >= newLvl: #Sacar los bloques que este al mismo o por encima de nivel
+                        self.close_node(stack, self.start_offsets[i])
 
-    def is_header(self, line: str) -> Optional[Match[str]]:
-        header_pattern = compile(r'^(#{1,6})\s+(.*)')
-        return header_pattern.match(line)
+                    body = self.create_node(i, match_header)
+                    stack.append(body)
+
+            stack[-1].add_line(line)
+
+        while len(stack) != 1:
+            self.close_node(stack, len(self.original_txt))
+        stack[-1].last_index = len(self.original_txt)
+        return stack
+
+# region Parse Utils
+    def create_node(self, line_n: int, match: re.Match) -> 'MdNode':
+        return MdNode(lvl=len(match.group(1)),
+                      header=match.group(2),
+                      start=self.start_offsets[line_n])
+
+    def close_node(self, stack: List[MdNode], last_index: int) -> None:
+        stack[-1].last_index = last_index  # Poner el index del final del texto al apartado que se cierra
+        child_node = stack.pop()
+
+        if child_node.childrens and child_node.body_lines:
+            body_node = MdNode(child_node.lvl, child_node.start_index, child_node.header)
+            body_node.last_index = child_node.childrens[0].start_index
+            stack[-1].add_children(body_node)
+
+        stack[-1].add_children(child_node)  # Añades el bloque sacado como hijo del anterior
 
     def is_code_block(self, line: str) -> bool:
-        code_pattern = compile(r'^\s*```')
-        if code_pattern:
+        """Comprueba que sea una linea bloque de codigo"""
+        if self.code_pattern.match(line):
             return True
         return False
+# endregion
 
+# region Indexs
+    def get_unit_size(self, node: MdNode) -> int:
+        """Calcula el tamaño de la unidad"""
+        return node.last_index - node.start_index
 
-class MdNode:
-    def __init__(self, lvl: int, header: str, start: int):
-        self.header_pattern = compile(r'^(#{1,6})\s+(.*)')
-        self.lvl: int = lvl
-        self.header: str = header
+    def get_first_char_index(self, node: MdNode) -> int:
+        """
+        Devuelve la posicion en el archivo del primer caracter de la unidad
+        """
+        return node.start_index
 
-        self.raw_section: str
-        self.start: int = start
-        self.last: int
+    def get_last_char_index(self, node: MdNode) -> int:
+        """
+        Devuelve la posicion en el archivo del ultimo caracter de la unidad
+        """
+        return node.last_index
+#endregion
 
-        self.body_lines: List[str] = []
+    def parse_debug(self, tree: List[MdNode], n: int):
+        """Debug Split Based on Headers"""
+        print()
+        for i, node in enumerate(tree):
+            print(node.header, f"[{len(node.childrens) if node.childrens else 0}]")
+            txt = ""
+            if node.childrens:
+                for x in node.childrens:
+                    txt += f"; {x}"
+                print(" ", txt[1:])
+            file = f"tests/{n}_{node.header}_{i}.md"
+            with open(file, "w") as f:
+                txt = self.original_txt[node.start_index:node.last_index]
+                f.write(txt)
 
-        self.childrens: List[MdNode] = []
+            if node.childrens:
+                self.parse_debug(node.childrens, n + 1)
 
-    def parse(self, txt: str) -> List['MdNode']:
-        self.raw_section = txt
-
-        lines = txt.split("\n")
-        header_info = self.get_header(lines[0])
-        if header_info is None:
-            raise ValueError("Error parsing md file")
-        self.lvl, self.header = header_info
-
-    def add_line(self, line: str) -> None:
-        self.body_lines.append(line)
-
-    def get_header(self, line: str) -> Optional[Tuple[int, str]]:
-        match = self.header_pattern.match(line)
-        if match:
-            return (len(match.group(1)), match.group(2))
-        return None
-
-
-
+    def generate_chunk_files(self) -> None: # DEBUG
+        for i, chunk in enumerate(self.chunks):
+            file = f"tests/chunks/chunk_{i}.md"
+            with open(file, "w") as f:
+                txt = self.original_txt[chunk.first_character_index:chunk.last_character_index]
+                f.write(txt)

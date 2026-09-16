@@ -2,6 +2,7 @@ subject.md
 zips
 data
 
+tests/*
 .env
 .venv
 
