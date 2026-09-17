@@ -60,6 +60,10 @@ clean:
 	@find . -type d -name "__pycache__" | xargs rm -rf
 	@echo "$(OK)Deleted python & mypy cache files$(RESET)"
 
+clean-tests:
+	@rm tests/*
+	@echo "$(OK)Deleted tests files$(RESET)"
+
 clean-uv-cache:
 	@echo "$(WARNING)Deleting uv cache$(RESET)"
 	@uv clean

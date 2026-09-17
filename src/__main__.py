@@ -1,4 +1,4 @@
-from .chunking import PythonChunker, MdChunker
+from .chunking import PyChunker, MdChunker, Chunker
 
 from typing import List
 
@@ -26,18 +26,18 @@ def search_files() -> None:
 
 def main() -> None:
 
-    # paths = ["data/raw/vllm-0.10.1/vllm/engine/llm_engine.py"]
+    paths = ["data/raw/vllm-0.10.1/vllm/engine/llm_engine.py"]
             #  "data/raw/vllm-0.10.1/vllm/engine/metrics_types.py",
             #  "data/raw/vllm-0.10.1/vllm/engine/protocol.py"]
 
-    paths = ["data/raw/vllm-0.10.1/docs/configuration/optimization.md"]
+    # paths = ["data/raw/vllm-0.10.1/docs/configuration/optimization.md"]
 
     for path in paths:
         print("\nOpen ",path)
         with open(path, "r") as f:
-            chunker = MdChunker(f.read(), path)
+            chunker = PyChunker(f.read(), path)
             chunker.chunk()
-            chunker.generate_chunk_files()
+            chunker.generate_chunk_files(chunker.chunks)
             # py_chunker = PythonChunker(f.read(), path)
             # try:
             #     tree = py_chunker.parse()

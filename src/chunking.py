@@ -1,37 +1,22 @@
 import ast
 import re
 
-from typing import Union, List, Optional, Tuple
+from typing import Any, List, Optional, Generic, TypeVar
 from .data_models import MinimalSource
 
 from abc import ABC, abstractmethod
 
+T = TypeVar("T") # Tipado Generico de variable
 
-class Chunker(ABC):
+
+class Chunker(ABC, Generic[T]):
     def __init__(self, txt: str, path: str,
                  chunk_size_limit: int = 2000):
         self.chunks: List[MinimalSource] = []
         self.original_txt: str = txt
         self.path: str = path
-        self.chunk_size_limit = chunk_size_limit
+        self.chunk_size_limit: int = chunk_size_limit
         self.start_offsets: List[int] = [0]
-        ...
-
-    @abstractmethod
-    def chunk(self) -> List[MinimalSource]:
-        """
-        self.chunks = [...]  # calculas y asignas aquí dentro
-        return self.chunks
-        """
-        ...
-
-    def generate_chunk_files(self, chunks: List[MinimalSource]) -> None: # DEBUG
-        for i, chunk in enumerate(chunks):
-            file = f"chunk_test/chunk_{i}.txt"
-            with open(file, "w") as f:
-                txt = self.original_txt[chunk.first_character_index:
-                                        chunk.last_character_index]
-                f.write(txt)
 
     def calculate_file_start_offsets(self) -> List[int]:
         """
@@ -45,38 +30,30 @@ class Chunker(ABC):
         self.start_offsets = offsets
         return self.start_offsets
 
+    def chunk(self) -> List[MinimalSource]:
+        self.start_offsets = self.calculate_file_start_offsets()
+        tree = self.parse()
+        self.chunking(tree)
+        return self.chunks
 
-class PythonChunker:
-    def __init__(self, txt: str, path: str,
-                 chunk_size_limit: int = 2000):
-        self.original_txt = txt
-        self.path: str = path
+    @abstractmethod
+    def parse(self) -> List[T]:
+        ...
 
-        # Guarda el index del comienzo de la linea para luego con ast
-        # sumar el lineno
-        self.start_offsets: List[int] = [0]
-
-        self.chunk_size_limit: int = chunk_size_limit
-        self.chunks: List[MinimalSource] = []
-
-    def parse(self) -> ast.Module:
-        self.calculate_file_start_offsets()
-        self.tree = ast.parse(self.original_txt)
-        return self.tree
-
-    def chunking(self, tree: ast.Module) -> None:
+    def chunking(self, tree: List[T]) -> None:
 
         builder = ChunkBuilder(self.chunk_size_limit)
 
-        for unit in tree.body:
+        for unit in tree:
             if builder.exceeds_limit(self.get_unit_size(unit)): # Si la unidad es más grande que el limite de chunk
                 if builder.get_size() > 0:
                     self.save_chunk(builder)
                 builder = ChunkBuilder(self.chunk_size_limit)
 
-                if hasattr(unit, "body"):
+                childrens: Optional[List[T]] = self.get_children(unit)
+                if childrens is not None:
                     #recursividad
-                    self.chunking(unit)
+                    self.chunking(childrens)
                 else:
                     #bucle para dividir por el limite de chunk
                     self.chunking_by_lenght(unit)
@@ -92,7 +69,7 @@ class PythonChunker:
         if builder.get_size() > 0:
             self.save_chunk(builder)
 
-    def chunking_by_lenght(self, unit: ast.Module) -> None:
+    def chunking_by_lenght(self, unit: T) -> None:
         last_index = self.get_last_char_index(unit)
         first_index = self.get_first_char_index(unit)
         limit_index = first_index
@@ -104,54 +81,81 @@ class PythonChunker:
             self.save_chunk(builder)
             first_index = limit_index
 
-    def check_unit(self, unit) -> bool:
-        return (self.original_txt
-                [self.get_first_char_index(unit)
-                 :
-                 self.get_last_char_index(unit)
-                 ] == ast.get_source_segment(self.original_txt, unit))
+    def save_chunk(self, builder: 'ChunkBuilder') -> None:
+        """Crea un MinimalSource"""
+        first_index = builder.first_index
+        last_index = builder.last_index
+        # print(f"Save Chunk[{len(self.chunks)}] ({last_index - first_index}/{self.chunk_size_limit})[{first_index}:{last_index}]")
+        self.chunks.append(builder.to_minimal_source(self.path))
+
+    @abstractmethod
+    def get_children(self, unit: T) -> Optional[List[T]]:
+        ...
 
     # region Indexs
-    def get_unit_size(self, unit: Union[ast.Module, ast.stmt]) -> int:
+    @abstractmethod
+    def get_unit_size(self, unit: T) -> int:
+        """Calcula el tamaño de la unidad"""
+        ...
+
+    @abstractmethod
+    def get_first_char_index(self, unit: T) -> int:
+        """
+        Devuelve la posicion en el archivo del primer caracter de la unidad
+        """
+        ...
+
+    @abstractmethod
+    def get_last_char_index(self, unit: T) -> int:
+        """
+        Devuelve la posicion en el archivo del ultimo caracter de la unidad
+        """
+        ...
+    #endregion
+
+    def generate_chunk_files(self, chunks: List[MinimalSource]) -> None: # DEBUG
+        for i, chunk in enumerate(chunks):
+            file = f"tests/chunk_{i}.txt"
+            with open(file, "w") as f:
+                txt = self.original_txt[chunk.first_character_index:
+                                        chunk.last_character_index]
+                f.write(txt)
+
+
+class PyChunker(Chunker[ast.stmt]):
+    def __init__(self, txt: str, path: str,
+                 chunk_size_limit: int = 2000):
+        super().__init__(txt, path, chunk_size_limit)
+
+    def parse(self) -> List[ast.stmt]:
+        tree: ast.Module = ast.parse(self.original_txt)
+        return tree.body
+
+    def get_children(self, unit: ast.stmt) -> Optional[List[ast.stmt]]:
+        if hasattr(unit, "body"):
+            body: List[ast.stmt] = unit.body
+            return body
+        return None
+
+    # region Indexs
+    def get_unit_size(self, unit: ast.stmt) -> int:
         """Calcula el tamaño de la unidad"""
         return self.get_last_char_index(unit) - self.get_first_char_index(unit)
 
-    def get_first_char_index(self, unit: Union[ast.Module, ast.stmt]) -> int:
+    def get_first_char_index(self, unit: ast.stmt) -> int:
         """
         Devuelve la posicion en el archivo del primer caracter de la unidad
         """
         return self.start_offsets[unit.lineno - 1] + unit.col_offset
 
-    def get_last_char_index(self, unit: Union[ast.Module, ast.stmt]) -> int:
+    def get_last_char_index(self, unit: ast.stmt) -> int:
         """
         Devuelve la posicion en el archivo del ultimo caracter de la unidad
         """
         return self.start_offsets[unit.end_lineno - 1] + unit.end_col_offset
     #endregion
 
-    def save_chunk(self, builder: 'ChunkBuilder') -> None:
-        """Crea un MinimalSource"""
-        first_index = builder.first_index
-        last_index = builder.last_index
-        print(f"Save Chunk[{len(self.chunks)}] ({last_index - first_index}/{self.chunk_size_limit})[{first_index}:{last_index}]")
-        self.chunks.append(builder.to_minimal_source(self.path))
-
-    def calculate_file_start_offsets(self) -> None:
-        """
-        Recorre todo el archivo y calcula la pos del primer caracter por linea
-        """
-        lines = self.original_txt.splitlines()
-        for line in lines:
-            self.start_offsets.append(self.start_offsets[-1] + len(line) + 1)
-
-    def generate_chunk_files(self) -> None: # DEBUG
-        for i, chunk in enumerate(self.chunks):
-            file = f"chunk_test/chunk_{i}.txt"
-            with open(file, "w") as f:
-                txt = self.original_txt[chunk.first_character_index:chunk.last_character_index]
-                f.write(txt)
-
-    def module_info(self, unit: Union[ast.Module, ast.stmt]) -> None: # DEBUG
+    def module_info(self, unit: ast.stmt) -> None: # DEBUG
         print("===",str(type(unit))[12:-2], "===")
         print("size: ", self.get_unit_size(unit))
         print(f"ln: {unit.lineno},Col {unit.col_offset + 1}")
@@ -214,9 +218,9 @@ class MdNode:
 
         self.body_lines: List[str] = []
 
-        self.childrens: List[MdNode] = None
+        self.childrens: Optional[List[MdNode]] = None
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.header
 
     def add_line(self, line: str) -> None:
@@ -228,67 +232,13 @@ class MdNode:
         self.childrens.append(node)
 
 
-class MdChunker(Chunker):
-    def __init__(self, txt, path,
-                 chunk_size_limit=2000):
+class MdChunker(Chunker[MdNode]):
+    def __init__(self, txt: str, path: str,
+                 chunk_size_limit: int = 2000):
         super().__init__(txt, path, chunk_size_limit)
 
         self.header_pattern = re.compile(r'^(#{1,6})\s+(.*)')
         self.code_pattern = re.compile(r'^\s*```')
-        self.chunks: List[MinimalSource] = []
-
-    def chunk(self) -> List[MinimalSource]:
-        self.start_offsets = self.calculate_file_start_offsets()
-        tree = self.parse()
-        self.chunking(tree)
-        return self.chunks
-
-    def chunking(self, tree: List[MdNode]) -> None:
-
-        builder = ChunkBuilder(self.chunk_size_limit)
-
-        for node in tree:
-            print(node)
-            if builder.exceeds_limit(self.get_unit_size(node)): # Si la unidad es más grande que el limite de chunk
-                if builder.get_size() > 0:
-                    self.save_chunk(builder)
-                builder = ChunkBuilder(self.chunk_size_limit)
-
-                if node.childrens:                    
-                    self.chunking(node.childrens)
-                else:
-                    #bucle para dividir por el limite de chunk
-                    self.chunking_by_lenght(node)
-
-            else:
-                if not builder.will_fit(self.get_last_char_index(node)): # Si la unidad NO tiene espacio en el chunk
-                    if builder.get_size() > 0:
-                        self.save_chunk(builder)
-                    builder = ChunkBuilder(self.chunk_size_limit)
-
-                builder.add_unit(self.get_first_char_index(node),
-                                 self.get_last_char_index(node))
-        if builder.get_size() > 0:
-            self.save_chunk(builder)
-
-    def chunking_by_lenght(self, node: MdNode) -> None:
-        last_index = self.get_last_char_index(node)
-        first_index = self.get_first_char_index(node)
-        limit_index = first_index
-
-        while (limit_index < last_index):
-            limit_index += self.chunk_size_limit
-            builder = ChunkBuilder(self.chunk_size_limit)
-            builder.add_unit(first_index, min(limit_index, last_index))
-            self.save_chunk(builder)
-            first_index = limit_index
-
-    def save_chunk(self, builder: 'ChunkBuilder') -> None:
-        """Crea un MinimalSource"""
-        first_index = builder.first_index
-        last_index = builder.last_index
-        print(f"Save Chunk[{len(self.chunks)}] ({last_index - first_index}/{self.chunk_size_limit})[{first_index}:{last_index}]")
-        self.chunks.append(builder.to_minimal_source(self.path))
 
     def parse(self) -> List[MdNode]:
         """
@@ -347,6 +297,9 @@ class MdChunker(Chunker):
         return False
 # endregion
 
+    def get_children(self, unit: MdNode) -> Optional[List[MdNode]]:
+        return unit.childrens
+
 # region Indexs
     def get_unit_size(self, node: MdNode) -> int:
         """Calcula el tamaño de la unidad"""
@@ -365,7 +318,7 @@ class MdChunker(Chunker):
         return node.last_index
 #endregion
 
-    def parse_debug(self, tree: List[MdNode], n: int):
+    def parse_debug(self, tree: List[MdNode], n: int) -> None:
         """Debug Split Based on Headers"""
         print()
         for i, node in enumerate(tree):
@@ -382,10 +335,3 @@ class MdChunker(Chunker):
 
             if node.childrens:
                 self.parse_debug(node.childrens, n + 1)
-
-    def generate_chunk_files(self) -> None: # DEBUG
-        for i, chunk in enumerate(self.chunks):
-            file = f"tests/chunks/chunk_{i}.md"
-            with open(file, "w") as f:
-                txt = self.original_txt[chunk.first_character_index:chunk.last_character_index]
-                f.write(txt)
