@@ -37,7 +37,8 @@ class Indexer:
         with open('data/processed/index.pkl', 'wb') as f:
             pickle.dump(savefile, f, pickle.HIGHEST_PROTOCOL)
 
-    def load_data(self) -> 'SaveFile':
+    @staticmethod
+    def load_data() -> 'SaveFile':
         with open('data/processed/index.pkl', 'rb') as f:
             return pickle.load(f)
 
