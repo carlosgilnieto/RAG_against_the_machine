@@ -3,7 +3,7 @@ import glob
 from typing import List
 
 from src.data_models import MinimalSource
-from src.indexer import vectorizado_test
+from src.indexer import Indexer
 from src.chunking import make_chunks
 
 
@@ -23,8 +23,11 @@ def main() -> None:
 
     chunks = make_chunks(paths)
     raw_text, sources = map(list, zip(*chunks))
-    vectorizado_test(raw_text)
+    indexer = Indexer()
+    indexer.fit_transform(raw_text)
+    indexer.save_data(sources)
 
+    print(indexer.load_data())
 
 def check_chunks(n_files: int, path: str, chunks: List[MinimalSource]) -> None:
     file_name = path.split("/")[-1]
