@@ -1,18 +1,43 @@
 import ast
 import re
 
-from typing import Any, List, Optional, Generic, TypeVar
-from .data_models import MinimalSource
-
 from abc import ABC, abstractmethod
+from typing import List, Tuple, Optional, Generic, TypeVar
 
-T = TypeVar("T") # Tipado Generico de variable
+from src.data_models import MinimalSource
+
+
+T = TypeVar("T")  # Tipado Generico de variable
+ChunkWithSource = Tuple[str, MinimalSource]
+
+
+def make_chunks(paths: List[str]) -> List[ChunkWithSource]:
+    chunks: List[ChunkWithSource] = []
+    for path in paths:
+        print("Open ", path)
+        filename = path.split("/")[-1]
+        extension = filename.split(".")[-1]
+
+        if extension not in ["py", "md"]:
+            raise ValueError("Invalid File extension, only .py or .md")
+
+        with open(path, "r") as f:
+            if extension == "py":
+                chunker = PyChunker(f.read(), path)
+            else:
+                chunker = MdChunker(f.read(), path)
+            chunker.chunk()
+
+            # chunker.generate_chunk_files(chunker.chunks, filename)
+
+            chunks += chunker.chunks
+    return chunks
 
 
 class Chunker(ABC, Generic[T]):
     def __init__(self, txt: str, path: str,
                  chunk_size_limit: int = 2000):
-        self.chunks: List[MinimalSource] = []
+        self.chunks: List[ChunkWithSource] = []
         self.original_txt: str = txt
         self.path: str = path
         self.chunk_size_limit: int = chunk_size_limit
@@ -86,7 +111,8 @@ class Chunker(ABC, Generic[T]):
         first_index = builder.first_index
         last_index = builder.last_index
         # print(f"Save Chunk[{len(self.chunks)}] ({last_index - first_index}/{self.chunk_size_limit})[{first_index}:{last_index}]")
-        self.chunks.append(builder.to_minimal_source(self.path))
+        txt: str = self.original_txt[first_index:last_index]
+        self.chunks.append((txt, builder.to_minimal_source(self.path)))
 
     @abstractmethod
     def get_children(self, unit: T) -> Optional[List[T]]:
@@ -113,13 +139,16 @@ class Chunker(ABC, Generic[T]):
         ...
     #endregion
 
-    def generate_chunk_files(self, chunks: List[MinimalSource]) -> None: # DEBUG
+    def generate_chunk_files(self, chunks: List[MinimalSource], file_name: str) -> None: # DEBUG
+        n_files = 0
         for i, chunk in enumerate(chunks):
-            file = f"tests/chunk_{i}.txt"
+            file = f"tests/{file_name}_{i}.txt"
             with open(file, "w") as f:
                 txt = self.original_txt[chunk.first_character_index:
                                         chunk.last_character_index]
                 f.write(txt)
+                n_files += 1
+        print(f"generados {n_files} archivos")
 
 
 class PyChunker(Chunker[ast.stmt]):
@@ -190,12 +219,12 @@ class ChunkBuilder:
                              first_character_index=self.first_index,
                              last_character_index=self.last_index)
 
-#region Limits
+# region Limits
     def exceeds_limit(self, unit_size: int) -> bool:
         """
         Comprueba si el tamaño de la unidad es mayor que limite de chunk
         """
-        print(f"{unit_size} > {self.size_limit}")
+        # print(f"{unit_size} > {self.size_limit}")
         return unit_size > self.size_limit
 
     def will_fit(self, last_index: int) -> bool:
@@ -205,7 +234,7 @@ class ChunkBuilder:
         if self.first_index is None:
             return True
         return last_index - self.first_index < self.size_limit
-#endregion
+# endregion
 
 
 class MdNode:
@@ -246,7 +275,7 @@ class MdChunker(Chunker[MdNode]):
         Tambien añade bloques de código al texto
         """
         stack: List[MdNode] = [MdNode(0, 0, "START")]
-        in_code_block: bool = False # Cambia si la linea empieza por ```
+        in_code_block: bool = False  # Cambia si la linea empieza por ```
 
         for i, line in enumerate(self.original_txt.splitlines()):
             # Si la linea es de inicio bloque código, cambia la variable hasta que se encuentre otra
@@ -260,7 +289,7 @@ class MdChunker(Chunker[MdNode]):
                 if match_header:
                     newLvl = len(match_header.group(1))
 
-                    while stack and stack[-1].lvl >= newLvl: #Sacar los bloques que este al mismo o por encima de nivel
+                    while stack and stack[-1].lvl >= newLvl:  # Sacar los bloques que este al mismo o por encima de nivel
                         self.close_node(stack, self.start_offsets[i])
 
                     body = self.create_node(i, match_header)
@@ -284,7 +313,9 @@ class MdChunker(Chunker[MdNode]):
         child_node = stack.pop()
 
         if child_node.childrens and child_node.body_lines:
-            body_node = MdNode(child_node.lvl, child_node.start_index, child_node.header)
+            body_node = MdNode(child_node.lvl,
+                               child_node.start_index,
+                               child_node.header)
             body_node.last_index = child_node.childrens[0].start_index
             stack[-1].add_children(body_node)
 
@@ -316,7 +347,7 @@ class MdChunker(Chunker[MdNode]):
         Devuelve la posicion en el archivo del ultimo caracter de la unidad
         """
         return node.last_index
-#endregion
+# endregion
 
     def parse_debug(self, tree: List[MdNode], n: int) -> None:
         """Debug Split Based on Headers"""
