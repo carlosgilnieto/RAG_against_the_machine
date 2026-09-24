@@ -5,6 +5,7 @@ from typing import List
 
 from src.data_models import MinimalSource
 from src.indexer import Indexer
+from src.retriever import Retriever
 from src.chunking import make_chunks
 
 
@@ -17,26 +18,32 @@ def search_files() -> None:
 
 def main() -> None:
 
-    # paths = ["data/raw/vllm-0.10.1/vllm/engine/llm_engine.py",
-    #          "data/raw/vllm-0.10.1/vllm/engine/metrics_types.py",
-    #          "data/raw/vllm-0.10.1/vllm/engine/protocol.py",
-    #          "data/raw/vllm-0.10.1/docs/configuration/optimization.md"]
+    first_time = True
 
-    # paths = ["data/raw/vllm-0.10.1/docs/configuration/optimization.md"]
+    query = ["What activation formats does the fused batched MoE layer return in vLLM?",
+             "What's the default value of trust_remote_code in vLLM's LLM class constructor?"]
 
-    start_time = time.perf_counter()
-
-    paths = search_files()
-
-    chunks = make_chunks(paths)
-    raw_text, sources = map(list, zip(*chunks))
     indexer = Indexer()
-    indexer.fit_transform(raw_text)
-    indexer.save_data(sources)
+    if first_time:
+        start_time = time.perf_counter()
 
-    end_time = time.perf_counter()
-    print(f"time spent: {end_time - start_time:.4f}s")
-    print(Indexer.load_data())
+        paths = search_files()
+
+        chunks = make_chunks(paths)
+        raw_text, sources = map(list, zip(*chunks))
+        indexer.fit_transform(raw_text)
+        indexer.save_data(sources)
+
+        end_time = time.perf_counter()
+        print(f"time spent: {end_time - start_time:.4f}s")
+
+    retriever = Retriever() # Gestionar si esto se ejecuta antes que el fit o no hay archivo persistene
+    query_vectors = retriever.transform(query)
+    query_sources = retriever.search(query_vectors, 5)
+    for i, sources in enumerate(query_sources):
+        print("=" * 5, i, "=" * 5)
+        for src in sources:
+            print(src)
 
 
 def check_chunks(n_files: int, path: str, chunks: List[MinimalSource]) -> None:

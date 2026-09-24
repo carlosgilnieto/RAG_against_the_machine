@@ -14,7 +14,7 @@ ChunkWithSource = Tuple[str, MinimalSource]
 def make_chunks(paths: List[str]) -> List[ChunkWithSource]:
     chunks: List[ChunkWithSource] = []
     for path in paths:
-        print("Open ", path)
+        # print("Open ", path)
         filename = path.split("/")[-1]
         extension = filename.split(".")[-1]
 

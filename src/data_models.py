@@ -8,6 +8,11 @@ class MinimalSource(BaseModel):
     first_character_index: int
     last_character_index: int
 
+    def __str__(self):
+        return (f"file_path: {self.file_path}\n"
+                f"first_char_index: {self.first_character_index}\n"
+                f"last_char_index: {self.last_character_index}")
+
 
 class UnansweredQuestion(BaseModel):
     question_id: str = Field(default_factory=lambda: str(uuid.uuid4())) # Genera un identificador único universal (UUID) de forma aleatoria.
