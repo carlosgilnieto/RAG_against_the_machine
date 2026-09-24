@@ -46,4 +46,4 @@ class Retriever:
 
     def load_data(self) -> SaveFile:
         with open('data/processed/index.pkl', 'rb') as f:
-            return pickle.load(f)
+            return pickle.load(f)            

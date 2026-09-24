@@ -33,6 +33,12 @@ run:
 	clear
 	@$(PYTHON) $(MAIN) $(FLAGS)
 
+index:
+	@$(PYTHON) $(MAIN) index --max_chunk_size 2000
+
+search:
+	@$(PYTHON) $(MAIN) search "What activation formats does the fused batched MoE layer return in vLLM?", --k 10
+
 install:
 # Create a symbolic link to the .venv in sgoinfre
 	@if [ ! -L .venv ]; then \

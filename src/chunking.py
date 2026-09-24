@@ -1,5 +1,6 @@
 import ast
 import re
+from tqdm import trange
 
 from abc import ABC, abstractmethod
 from typing import List, Tuple, Optional, Generic, TypeVar
@@ -13,27 +14,32 @@ ChunkWithSource = Tuple[str, MinimalSource]
 
 def make_chunks(paths: List[str],
                 max_chunk_size) -> List[ChunkWithSource]:
+
+    # Tengo que combrobar que el archivo tiene contenido
+
     chunks: List[ChunkWithSource] = []
-    for path in paths:
-        print("Open ", path)
+
+    for i in trange(len(paths), desc="Open files from data/raw and chunking"):
+        path = paths[i]
         filename = path.split("/")[-1]
         extension = filename.split(".")[-1]
 
-        if extension not in ["py", "md"]:
-            raise ValueError("Invalid File extension, only .py or .md")
-
         with open(path, "r") as f:
+            
+            txt = f.read()
+            if len(txt.strip()) == 0:
+                continue
+
             if extension == "py":
-                chunker = PyChunker(f.read(), path=path,
+                chunker = PyChunker(txt, path=path,
                                     max_chunk_size=max_chunk_size)
             else:
-                chunker = MdChunker(f.read(), path=path,
+                chunker = MdChunker(txt, path=path,
                                     max_chunk_size=max_chunk_size)
             chunker.chunk()
-
             # chunker.generate_chunk_files(chunker.chunks, filename)
-
             chunks += chunker.chunks
+    print(f"Generated {len(chunks)} chunks")
     return chunks
 
 

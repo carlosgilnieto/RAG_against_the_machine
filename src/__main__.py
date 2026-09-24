@@ -1,101 +1,139 @@
 import glob
-import time
 import fire
+import json
 
 from typing import List
+from scipy.sparse import spmatrix
 
-from src.data_models import MinimalSource
+from src.data_models import (MinimalSource,
+                             MinimalSearchResults,
+                             UnansweredQuestion)
 from src.indexer import Indexer
 from src.retriever import Retriever
 from src.chunking import make_chunks
 
 
 def search_files() -> None:
-    # py_paths: List = glob.glob(r"./data/raw/vllm-0.10.1/vllm/**/*.py", recursive=True)
-    # md_paths: List = glob.glob(r"./data/raw/vllm-0.10.1/docs/**/*.md", recursive=True)
+    py_paths: List = glob.glob(r"./data/raw/vllm-0.10.1/vllm/**/*.py", recursive=True)
+    md_paths: List = glob.glob(r"./data/raw/vllm-0.10.1/docs/**/*.md", recursive=True)
 
-    py_paths = ["data/raw/vllm-0.10.1/vllm/engine/llm_engine.py",
-                "data/raw/vllm-0.10.1/vllm/engine/metrics_types.py",
-                "data/raw/vllm-0.10.1/vllm/engine/protocol.py"]
+    # py_paths: List = glob.glob(r"./data/raw/**/*.py", recursive=True)
+    # md_paths: List = glob.glob(r"./data/raw/**/*.md", recursive=True)
+
+    # py_paths: List = []
+    # md_paths: List = []
+
+    # py_paths = ["data/raw/vllm-0.10.1/vllm/engine/llm_engine.py",
+    #             "data/raw/vllm-0.10.1/vllm/engine/metrics_types.py",
+    #             "data/raw/vllm-0.10.1/vllm/engine/protocol.py"]
     
-    md_paths = ["data/raw/vllm-0.10.1/docs/configuration/optimization.md"]
+    # md_paths = ["data/raw/vllm-0.10.1/docs/configuration/optimization.md"]
 
     return py_paths + md_paths
 
 
-# def main() -> None:
+def index(max_chunk_size: int = 2000) -> str:
+    """Ingest data/raw/ and build the index under data/processed/"""
 
-#     first_time = True
+    if max_chunk_size is True:
+        return ("Invalid --max_chunk_size: "
+                "Value cannot be empty. Must be an integer from 1 to 2000.")
 
-#     query = ["What activation formats does the fused batched MoE layer return in vLLM?",
-#              "What's the default value of trust_remote_code in vLLM's LLM class constructor?"]
-
-#     indexer = Indexer()
-#     if first_time:
-#         start_time = time.perf_counter()
-
-#         paths = search_files()
-
-#         chunks = make_chunks(paths)
-#         raw_text, sources = map(list, zip(*chunks))
-#         indexer.fit_transform(raw_text)
-#         indexer.save_data(sources)
-
-#         end_time = time.perf_counter()
-#         print(f"time spent: {end_time - start_time:.4f}s")
-
-#     retriever = Retriever() # Gestionar si esto se ejecuta antes que el fit o no hay archivo persistene
-#     query_vectors = retriever.transform(query)
-#     query_sources = retriever.search(query_vectors, 5)
-#     for i, sources in enumerate(query_sources):
-#         print("=" * 5, i, "=" * 5)
-#         for src in sources:
-#             print(src)
-
-
-def index(max_chunk_size: str):
-    try:
-        if max_chunk_size is True:
-            raise ValueError("--max_chunk_size can't be empty")
-        
+    try:    
         max_chunk_size = int(max_chunk_size)
-        
-        if max_chunk_size <= 0 or max_chunk_size > 2000:
-            raise ValueError("--max_chunk_size must be > 1 and < 2000")
+    except ValueError:
+        return ("Invalid --max_chunk_size: Expected "
+                "an integer value from 1 to 2000.")
 
-    except ValueError as e:
-        return e
-
-    start_time = time.perf_counter()
+    if max_chunk_size <= 0 or max_chunk_size > 2000:
+        return "Invalid --max_chunk_size value: Must be between 1 and 2000."
 
     paths = search_files()
+    if len(paths) == 0:
+        return "No files found: Unable to locate .py or .md files in data/raw."
 
     chunks = make_chunks(paths, max_chunk_size)
+
     raw_text, sources = map(list, zip(*chunks))
+
     indexer: Indexer = Indexer()
     indexer.fit_transform(raw_text)
     indexer.save_data(sources)
 
-    end_time = time.perf_counter()
-    print(f"time spent: {end_time - start_time:.4f}s")
-    
+    return ("Succesfully save index "
+            "in 'data/processed/index.pkl'")
 
-def search():
+def search(question: str, k: int = 10) -> str:
+    """Return the top-k sources for a single query"""
+
+    try:
+        retriever: Retriever = Retriever() # Gestionar si esto se ejecuta antes que el fit o no hay archivo persistene
+    except FileNotFoundError:
+        return ("Error: Unable to open 'data/processed/index.pkl': "
+                "File or directory does not exist.")
+    except PermissionError:
+        return ("Error: Unable to open 'data/processed/index.pkl': "
+                "Read permission denied.")
+    except Exception:
+        return ("Something happend with 'data/processed/index.pkl'. "
+                "Please recreate index")
+
+    if k < 1:
+        return ("Invalid --k: Expected a minimum value of 1.")
+    if question.strip() == "":
+        return ("Invalid question: Question cannot be an empty string")
+
+    pending_q: UnansweredQuestion = UnansweredQuestion(question=question)
+    question_vectors: spmatrix = retriever.transform([pending_q.question])
+    question_sources: List[MinimalSource] = retriever.search(question_vectors, k)[0]
+    
+    for j, src in enumerate(question_sources):
+        generate_chunk_files(src, f"{j}")
+
+    result = MinimalSearchResults(question_id=pending_q.question_id,
+                                  question=pending_q.question,
+                                  retrieved_sources=question_sources)
+
+    create_json(result)
+
+
+def search_dataset():
+    """Run search over a whole dataset and write a StudentSearchResults JSON file."""
     ...
 
 
-# def check_chunks(n_files: int, path: str, chunks: List[MinimalSource]) -> None:
-#     file_name = path.split("/")[-1]
-#     original_txt = ""
+def answer():
+    """Answer a single query using the retrieved contex"""
+    ...
 
-#     with open(path, "r") as f:
-#         original_txt = f.read()
 
-#     for i in range(n_files):
-#         with open(f"tests/{file_name}_{i}.txt", "r") as f:
-#             first = chunks[i].first_character_index
-#             last = chunks[i].last_character_index
-#             print(f"Chunk[{i}]: {f.read() == original_txt[first:last]}")
+def answer_dataset():
+    """Generate answers for a dataset, producing a StudentSearchResultsAndAnswer
+JSON file"""
+    ...
+
+
+def evaluate():
+    """Report your own recall@k against a ground-truth dataset, for your own testing"""
+    ...
+
+
+def generate_chunk_files(chunk: MinimalSource, file_name: str) -> None: # DEBUG
+    n_files = 0
+    print(chunk.file_path)
+    with open (chunk.file_path, "r") as f:
+        original_txt = f.read()
+    file = f"tests/{file_name}.txt"
+    with open(file, "w") as f:
+        txt = original_txt[chunk.first_character_index:
+                           chunk.last_character_index]
+        f.write(txt)
+        n_files += 1
+
+def create_json(obj):
+    """Genera un json para ver los datos de un objeto"""
+    with open ("test.json", "w") as f:
+        f.write(obj.model_dump_json(indent=4, ensure_ascii=False))
 
 
 if __name__ == "__main__":

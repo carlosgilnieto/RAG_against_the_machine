@@ -8,10 +8,12 @@ class MinimalSource(BaseModel):
     first_character_index: int
     last_character_index: int
 
-    def __str__(self):
-        return (f"file_path: {self.file_path}\n"
-                f"first_char_index: {self.first_character_index}\n"
-                f"last_char_index: {self.last_character_index}")
+    def __str__(self) -> str:
+        return ("{\n"
+                f"  file_path: {self.file_path}\n"
+                f"  first_char_index: {self.first_character_index}\n"
+                f"  last_char_index: {self.last_character_index}\n"
+                "}\n")
 
 
 class UnansweredQuestion(BaseModel):

@@ -1,6 +1,7 @@
 import pickle
 
 from typing import List
+from scipy.sparse import spmatrix
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 from src.data_models import MinimalSource
@@ -9,13 +10,13 @@ from src.data_models import MinimalSource
 class SaveFile:
     def __init__(self,
                  vectorizer: TfidfVectorizer,
-                 matrix,
-                 sources: List[MinimalSource]):
+                 matrix: spmatrix,
+                 sources: List[MinimalSource]) -> None:
         self.vectorizer: TfidfVectorizer = vectorizer
-        self.matrix = matrix
+        self.matrix: spmatrix = matrix
         self.sources: List[MinimalSource] = sources
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"{self.vectorizer.get_feature_names_out()},\n{self.matrix.toarray()},\n{len(self.sources)}"
 
 
@@ -24,7 +25,7 @@ class Indexer:
         self.vectorizer = TfidfVectorizer(lowercase=True)
         self.matrix = None
 
-    def fit_transform(self, corpus: List[str]): # spmatrix
+    def fit_transform(self, corpus: List[str]) -> spmatrix:
         self.matrix = self.vectorizer.fit_transform(corpus)
         return self.matrix
 
@@ -35,4 +36,3 @@ class Indexer:
 
         with open('data/processed/index.pkl', 'wb') as f:
             pickle.dump(savefile, f, pickle.HIGHEST_PROTOCOL)
-
