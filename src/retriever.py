@@ -10,7 +10,7 @@ from src.data_models import MinimalSource
 
 
 class Retriever:
-    def __init__(self):
+    def __init__(self) -> None:
         savefile: SaveFile = self.load_data()
         self.vectorizer = savefile.vectorizer
         self.matrix = savefile.matrix
@@ -37,7 +37,7 @@ class Retriever:
             print(np.argpartition(question, -top_k)[-top_k:])
 
             # Orden relativo en top_k
-            order = np.argsort(question[top_idx], -1)[::-1]
+            order = np.argsort(question[top_idx])[::-1]
             # Lista de indices de chunks ordenados >
             chunks_idx = top_idx[order]
             querys_sources.append([self.sources[i]

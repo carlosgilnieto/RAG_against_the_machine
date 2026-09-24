@@ -11,10 +11,11 @@ T = TypeVar("T")  # Tipado Generico de variable
 ChunkWithSource = Tuple[str, MinimalSource]
 
 
-def make_chunks(paths: List[str]) -> List[ChunkWithSource]:
+def make_chunks(paths: List[str],
+                max_chunk_size) -> List[ChunkWithSource]:
     chunks: List[ChunkWithSource] = []
     for path in paths:
-        # print("Open ", path)
+        print("Open ", path)
         filename = path.split("/")[-1]
         extension = filename.split(".")[-1]
 
@@ -23,9 +24,11 @@ def make_chunks(paths: List[str]) -> List[ChunkWithSource]:
 
         with open(path, "r") as f:
             if extension == "py":
-                chunker = PyChunker(f.read(), path)
+                chunker = PyChunker(f.read(), path=path,
+                                    max_chunk_size=max_chunk_size)
             else:
-                chunker = MdChunker(f.read(), path)
+                chunker = MdChunker(f.read(), path=path,
+                                    max_chunk_size=max_chunk_size)
             chunker.chunk()
 
             # chunker.generate_chunk_files(chunker.chunks, filename)
@@ -36,11 +39,11 @@ def make_chunks(paths: List[str]) -> List[ChunkWithSource]:
 
 class Chunker(ABC, Generic[T]):
     def __init__(self, txt: str, path: str,
-                 chunk_size_limit: int = 2000):
+                 max_chunk_size: int):
         self.chunks: List[ChunkWithSource] = []
         self.original_txt: str = txt
         self.path: str = path
-        self.chunk_size_limit: int = chunk_size_limit
+        self.max_chunk_size: int = max_chunk_size
         self.start_offsets: List[int] = [0]
 
     def calculate_file_start_offsets(self) -> List[int]:
@@ -67,13 +70,13 @@ class Chunker(ABC, Generic[T]):
 
     def chunking(self, tree: List[T]) -> None:
 
-        builder = ChunkBuilder(self.chunk_size_limit)
+        builder = ChunkBuilder(self.max_chunk_size)
 
         for unit in tree:
             if builder.exceeds_limit(self.get_unit_size(unit)): # Si la unidad es más grande que el limite de chunk
                 if builder.get_size() > 0:
                     self.save_chunk(builder)
-                builder = ChunkBuilder(self.chunk_size_limit)
+                builder = ChunkBuilder(self.max_chunk_size)
 
                 childrens: Optional[List[T]] = self.get_children(unit)
                 if childrens is not None:
@@ -87,7 +90,7 @@ class Chunker(ABC, Generic[T]):
                 if not builder.will_fit(self.get_last_char_index(unit)): # Si la unidad NO tiene espacio en el chunk
                     if builder.get_size() > 0:
                         self.save_chunk(builder)
-                    builder = ChunkBuilder(self.chunk_size_limit)
+                    builder = ChunkBuilder(self.max_chunk_size)
 
                 builder.add_unit(self.get_first_char_index(unit),
                                  self.get_last_char_index(unit))
@@ -100,8 +103,8 @@ class Chunker(ABC, Generic[T]):
         limit_index = first_index
 
         while (limit_index < last_index):
-            limit_index += self.chunk_size_limit
-            builder = ChunkBuilder(self.chunk_size_limit)
+            limit_index += self.max_chunk_size
+            builder = ChunkBuilder(self.max_chunk_size)
             builder.add_unit(first_index, min(limit_index, last_index))
             self.save_chunk(builder)
             first_index = limit_index
@@ -153,8 +156,8 @@ class Chunker(ABC, Generic[T]):
 
 class PyChunker(Chunker[ast.stmt]):
     def __init__(self, txt: str, path: str,
-                 chunk_size_limit: int = 2000):
-        super().__init__(txt, path, chunk_size_limit)
+                 max_chunk_size: int = 2000):
+        super().__init__(txt, path, max_chunk_size)
 
     def parse(self) -> List[ast.stmt]:
         tree: ast.Module = ast.parse(self.original_txt)
@@ -263,8 +266,8 @@ class MdNode:
 
 class MdChunker(Chunker[MdNode]):
     def __init__(self, txt: str, path: str,
-                 chunk_size_limit: int = 2000):
-        super().__init__(txt, path, chunk_size_limit)
+                 max_chunk_size: int = 2000):
+        super().__init__(txt, path, max_chunk_size)
 
         self.header_pattern = re.compile(r'^(#{1,6})\s+(.*)')
         self.code_pattern = re.compile(r'^\s*```')
