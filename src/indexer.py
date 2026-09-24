@@ -1,6 +1,6 @@
 import pickle
 
-from typing import List
+from typing import List, Optional
 from scipy.sparse import spmatrix
 from sklearn.feature_extraction.text import TfidfVectorizer
 
@@ -16,22 +16,23 @@ class SaveFile:
         self.matrix: spmatrix = matrix
         self.sources: List[MinimalSource] = sources
 
-    def __str__(self) -> str:
-        return f"{self.vectorizer.get_feature_names_out()},\n{self.matrix.toarray()},\n{len(self.sources)}"
-
 
 class Indexer:
     def __init__(self) -> None:
-        self.vectorizer = TfidfVectorizer(lowercase=True)
-        self.matrix = None
+        self.vectorizer: TfidfVectorizer = TfidfVectorizer(lowercase=True)
+        self.matrix: Optional[spmatrix] = None
 
-    def fit_transform(self, corpus: List[str]) -> spmatrix:
+    def fit_transform(self, corpus: List[str]) -> Optional[spmatrix]:
+        if self.matrix is None:
+            raise ValueError
         self.matrix = self.vectorizer.fit_transform(corpus)
         return self.matrix
 
     def save_data(self, sources: List[MinimalSource]) -> None:
         """Guardar en memoria los datos necesarios para que
         en proximas peticiones no tener que hacer el fit_transform"""
+        if self.matrix is None:
+            raise ValueError
         savefile = SaveFile(self.vectorizer, self.matrix, sources)
 
         with open('data/processed/index.pkl', 'wb') as f:

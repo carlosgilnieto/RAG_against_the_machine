@@ -13,11 +13,12 @@ ChunkWithSource = Tuple[str, MinimalSource]
 
 
 def make_chunks(paths: List[str],
-                max_chunk_size) -> List[ChunkWithSource]:
+                max_chunk_size: int) -> List[ChunkWithSource]:
 
     # Tengo que combrobar que el archivo tiene contenido
 
     chunks: List[ChunkWithSource] = []
+    chunker: Optional[PyChunker | MdChunker] = None
 
     for i in trange(len(paths), desc="Open files from data/raw and chunking"):
         path = paths[i]
@@ -25,7 +26,7 @@ def make_chunks(paths: List[str],
         extension = filename.split(".")[-1]
 
         with open(path, "r") as f:
-            
+
             txt = f.read()
             if len(txt.strip()) == 0:
                 continue
@@ -36,7 +37,8 @@ def make_chunks(paths: List[str],
             else:
                 chunker = MdChunker(txt, path=path,
                                     max_chunk_size=max_chunk_size)
-            chunker.chunk()
+            if chunker:
+                chunker.chunk()
             # chunker.generate_chunk_files(chunker.chunks, filename)
             chunks += chunker.chunks
     print(f"Generated {len(chunks)} chunks")
@@ -64,7 +66,7 @@ class Chunker(ABC, Generic[T]):
         self.start_offsets = offsets
         return self.start_offsets
 
-    def chunk(self) -> List[MinimalSource]:
+    def chunk(self) -> List[ChunkWithSource]:
         self.start_offsets = self.calculate_file_start_offsets()
         tree = self.parse()
         self.chunking(tree)
@@ -79,21 +81,19 @@ class Chunker(ABC, Generic[T]):
         builder = ChunkBuilder(self.max_chunk_size)
 
         for unit in tree:
-            if builder.exceeds_limit(self.get_unit_size(unit)): # Si la unidad es más grande que el limite de chunk
+            if builder.exceeds_limit(self.get_unit_size(unit)):
                 if builder.get_size() > 0:
                     self.save_chunk(builder)
                 builder = ChunkBuilder(self.max_chunk_size)
 
                 childrens: Optional[List[T]] = self.get_children(unit)
                 if childrens is not None:
-                    #recursividad
                     self.chunking(childrens)
                 else:
-                    #bucle para dividir por el limite de chunk
                     self.chunking_by_lenght(unit)
 
             else:
-                if not builder.will_fit(self.get_last_char_index(unit)): # Si la unidad NO tiene espacio en el chunk
+                if not builder.will_fit(self.get_last_char_index(unit)):
                     if builder.get_size() > 0:
                         self.save_chunk(builder)
                     builder = ChunkBuilder(self.max_chunk_size)
@@ -119,7 +119,6 @@ class Chunker(ABC, Generic[T]):
         """Crea un MinimalSource"""
         first_index = builder.first_index
         last_index = builder.last_index
-        # print(f"Save Chunk[{len(self.chunks)}] ({last_index - first_index}/{self.chunk_size_limit})[{first_index}:{last_index}]")
         txt: str = self.original_txt[first_index:last_index]
         self.chunks.append((txt, builder.to_minimal_source(self.path)))
 
@@ -146,9 +145,12 @@ class Chunker(ABC, Generic[T]):
         Devuelve la posicion en el archivo del ultimo caracter de la unidad
         """
         ...
-    #endregion
+    # endregion
 
-    def generate_chunk_files(self, chunks: List[MinimalSource], file_name: str) -> None: # DEBUG
+    def generate_chunk_files(self,
+                             chunks: List[MinimalSource],
+                             file_name: str) -> None:
+        """DEBUG"""
         n_files = 0
         for i, chunk in enumerate(chunks):
             file = f"tests/{file_name}_{i}.txt"
@@ -190,14 +192,18 @@ class PyChunker(Chunker[ast.stmt]):
         """
         Devuelve la posicion en el archivo del ultimo caracter de la unidad
         """
+        if (unit.end_col_offset is None or
+                unit.end_lineno is None):
+            raise ValueError(f"Unit is not close: {unit}")
         return self.start_offsets[unit.end_lineno - 1] + unit.end_col_offset
-    #endregion
+    # endregion
 
-    def module_info(self, unit: ast.stmt) -> None: # DEBUG
-        print("===",str(type(unit))[12:-2], "===")
+    def module_info(self, unit: ast.stmt) -> None:
+        """DEBUG"""
+        print("===", str(type(unit))[12:-2], "===")
         print("size: ", self.get_unit_size(unit))
         print(f"ln: {unit.lineno},Col {unit.col_offset + 1}")
-        print(f"ln: {unit.end_lineno},Col {unit.end_col_offset + 1}\n")
+        print(f"ln: {unit.end_lineno},Col {(unit.end_col_offset or 0 )+ 1}\n")
 
 
 class ChunkBuilder:
@@ -280,25 +286,23 @@ class MdChunker(Chunker[MdNode]):
 
     def parse(self) -> List[MdNode]:
         """
-        Divide el texto en encabezados y asigna los hijos de mayor a menor nivel
+        Divide el texto en encabezados y
+        asigna los hijos de mayor a menor nivel
         Tambien añade bloques de código al texto
         """
         stack: List[MdNode] = [MdNode(0, 0, "START")]
-        in_code_block: bool = False  # Cambia si la linea empieza por ```
+        in_code_block: bool = False
 
         for i, line in enumerate(self.original_txt.splitlines()):
-            # Si la linea es de inicio bloque código, cambia la variable hasta que se encuentre otra
             if self.is_code_block(line):
                 in_code_block = not in_code_block
 
-            # Si se está en un bloque de codigo se añade la linea directamente
             elif not in_code_block:
-                # Se Comprueba si la linea es un encabezado
                 match_header = self.header_pattern.match(line)
                 if match_header:
                     newLvl = len(match_header.group(1))
 
-                    while stack and stack[-1].lvl >= newLvl:  # Sacar los bloques que este al mismo o por encima de nivel
+                    while stack and stack[-1].lvl >= newLvl:
                         self.close_node(stack, self.start_offsets[i])
 
                     body = self.create_node(i, match_header)
@@ -312,13 +316,13 @@ class MdChunker(Chunker[MdNode]):
         return stack
 
 # region Parse Utils
-    def create_node(self, line_n: int, match: re.Match) -> 'MdNode':
+    def create_node(self, line_n: int, match: re.Match[str]) -> 'MdNode':
         return MdNode(lvl=len(match.group(1)),
                       header=match.group(2),
                       start=self.start_offsets[line_n])
 
     def close_node(self, stack: List[MdNode], last_index: int) -> None:
-        stack[-1].last_index = last_index  # Poner el index del final del texto al apartado que se cierra
+        stack[-1].last_index = last_index
         child_node = stack.pop()
 
         if child_node.childrens and child_node.body_lines:
@@ -328,7 +332,7 @@ class MdChunker(Chunker[MdNode]):
             body_node.last_index = child_node.childrens[0].start_index
             stack[-1].add_children(body_node)
 
-        stack[-1].add_children(child_node)  # Añades el bloque sacado como hijo del anterior
+        stack[-1].add_children(child_node)
 
     def is_code_block(self, line: str) -> bool:
         """Comprueba que sea una linea bloque de codigo"""
@@ -343,6 +347,8 @@ class MdChunker(Chunker[MdNode]):
 # region Indexs
     def get_unit_size(self, node: MdNode) -> int:
         """Calcula el tamaño de la unidad"""
+        if node.last_index is None:
+            raise ValueError(f"MdNode is not close: {node.header}")
         return node.last_index - node.start_index
 
     def get_first_char_index(self, node: MdNode) -> int:
@@ -355,6 +361,8 @@ class MdChunker(Chunker[MdNode]):
         """
         Devuelve la posicion en el archivo del ultimo caracter de la unidad
         """
+        if node.last_index is None:
+            raise ValueError(f"MdNode is not close: {node.header}")
         return node.last_index
 # endregion
 
@@ -362,7 +370,8 @@ class MdChunker(Chunker[MdNode]):
         """Debug Split Based on Headers"""
         print()
         for i, node in enumerate(tree):
-            print(node.header, f"[{len(node.childrens) if node.childrens else 0}]")
+            print(node.header,
+                  f"[{len(node.childrens) if node.childrens else 0}]")
             txt = ""
             if node.childrens:
                 for x in node.childrens:

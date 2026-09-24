@@ -1,7 +1,7 @@
 import pickle
 import numpy as np
 
-from typing import List
+from typing import List, cast
 from sklearn.metrics.pairwise import cosine_similarity
 from scipy.sparse import spmatrix
 
@@ -16,10 +16,10 @@ class Retriever:
         self.matrix = savefile.matrix
         self.sources = savefile.sources
 
-    def transform(self, query: List[str]):
+    def transform(self, query: List[str]) -> spmatrix:
         """Transforma las preguntas al indice creado"""
         query_vectors = self.vectorizer.transform(query)
-        return query_vectors
+        return cast(spmatrix, query_vectors)
 
     def search(self,
                query_vectors: spmatrix,
@@ -46,4 +46,4 @@ class Retriever:
 
     def load_data(self) -> SaveFile:
         with open('data/processed/index.pkl', 'rb') as f:
-            return pickle.load(f)            
+            return cast(SaveFile, pickle.load(f))

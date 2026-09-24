@@ -1,6 +1,5 @@
 import glob
 import fire
-import json
 
 from typing import List
 from scipy.sparse import spmatrix
@@ -13,9 +12,11 @@ from src.retriever import Retriever
 from src.chunking import make_chunks
 
 
-def search_files() -> None:
-    py_paths: List = glob.glob(r"./data/raw/vllm-0.10.1/vllm/**/*.py", recursive=True)
-    md_paths: List = glob.glob(r"./data/raw/vllm-0.10.1/docs/**/*.md", recursive=True)
+def search_files() -> List[str]:
+    py_paths: List[str] = glob.glob(r"./data/raw/vllm-0.10.1/vllm/**/*.py",
+                                    recursive=True)
+    md_paths: List[str] = glob.glob(r"./data/raw/vllm-0.10.1/docs/**/*.md",
+                                    recursive=True)
 
     # py_paths: List = glob.glob(r"./data/raw/**/*.py", recursive=True)
     # md_paths: List = glob.glob(r"./data/raw/**/*.md", recursive=True)
@@ -26,7 +27,7 @@ def search_files() -> None:
     # py_paths = ["data/raw/vllm-0.10.1/vllm/engine/llm_engine.py",
     #             "data/raw/vllm-0.10.1/vllm/engine/metrics_types.py",
     #             "data/raw/vllm-0.10.1/vllm/engine/protocol.py"]
-    
+
     # md_paths = ["data/raw/vllm-0.10.1/docs/configuration/optimization.md"]
 
     return py_paths + md_paths
@@ -39,7 +40,7 @@ def index(max_chunk_size: int = 2000) -> str:
         return ("Invalid --max_chunk_size: "
                 "Value cannot be empty. Must be an integer from 1 to 2000.")
 
-    try:    
+    try:
         max_chunk_size = int(max_chunk_size)
     except ValueError:
         return ("Invalid --max_chunk_size: Expected "
@@ -63,11 +64,12 @@ def index(max_chunk_size: int = 2000) -> str:
     return ("Succesfully save index "
             "in 'data/processed/index.pkl'")
 
+
 def search(question: str, k: int = 10) -> str:
     """Return the top-k sources for a single query"""
 
     try:
-        retriever: Retriever = Retriever() # Gestionar si esto se ejecuta antes que el fit o no hay archivo persistene
+        retriever: Retriever = Retriever()
     except FileNotFoundError:
         return ("Error: Unable to open 'data/processed/index.pkl': "
                 "File or directory does not exist.")
@@ -85,8 +87,9 @@ def search(question: str, k: int = 10) -> str:
 
     pending_q: UnansweredQuestion = UnansweredQuestion(question=question)
     question_vectors: spmatrix = retriever.transform([pending_q.question])
-    question_sources: List[MinimalSource] = retriever.search(question_vectors, k)[0]
-    
+    question_sources: List[MinimalSource] = retriever.search(question_vectors,
+                                                             k)[0]
+
     for j, src in enumerate(question_sources):
         generate_chunk_files(src, f"{j}")
 
@@ -95,44 +98,55 @@ def search(question: str, k: int = 10) -> str:
                                   retrieved_sources=question_sources)
 
     create_json(result)
+    return "finish"
 
 
-def search_dataset():
-    """Run search over a whole dataset and write a StudentSearchResults JSON file."""
+def search_dataset() -> None:
+    """
+    Run search over a whole dataset and write a
+    StudentSearchResults JSON file.
+    """
     ...
 
 
-def answer():
-    """Answer a single query using the retrieved contex"""
+def answer() -> None:
+    """
+    Answer a single query using the retrieved contex
+    """
     ...
 
 
-def answer_dataset():
-    """Generate answers for a dataset, producing a StudentSearchResultsAndAnswer
-JSON file"""
+def answer_dataset() -> None:
+    """
+    Generate answers for a dataset, producing a StudentSearchResultsAndAnswer
+    JSON file
+    """
     ...
 
 
-def evaluate():
-    """Report your own recall@k against a ground-truth dataset, for your own testing"""
+def evaluate() -> None:
+    """
+    Report your own recall@k against a ground-truth dataset,
+    for your own testing
+    """
     ...
 
 
-def generate_chunk_files(chunk: MinimalSource, file_name: str) -> None: # DEBUG
-    n_files = 0
+def generate_chunk_files(chunk: MinimalSource, file_name: str) -> None:
+    """DEBUG"""
     print(chunk.file_path)
-    with open (chunk.file_path, "r") as f:
+    with open(chunk.file_path, "r") as f:
         original_txt = f.read()
     file = f"tests/{file_name}.txt"
     with open(file, "w") as f:
         txt = original_txt[chunk.first_character_index:
                            chunk.last_character_index]
         f.write(txt)
-        n_files += 1
 
-def create_json(obj):
-    """Genera un json para ver los datos de un objeto"""
-    with open ("test.json", "w") as f:
+
+def create_json(obj: MinimalSearchResults) -> None:
+    """DEBUG"""
+    with open("test.json", "w") as f:
         f.write(obj.model_dump_json(indent=4, ensure_ascii=False))
 
 
