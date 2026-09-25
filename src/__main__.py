@@ -1,13 +1,16 @@
-import glob
+# import glob
 import fire
+import json
 
+from tqdm import trange, tqdm
+from pathlib import Path
 from typing import List
 from scipy.sparse import spmatrix
-from pathlib import Path
 
 from src.data_models import (MinimalSource,
                              MinimalSearchResults,
-                             UnansweredQuestion)
+                             UnansweredQuestion,
+                             StudentSearchResults)
 from src.indexer import Indexer
 from src.retriever import Retriever
 from src.chunking import make_chunks
@@ -36,7 +39,7 @@ def search_files(data_dir: str) -> List[Path]:
 
 def index(max_chunk_size: int = 2000,
           data_dir: str = "data/raw",
-          output_dir: str = "data/processed") -> str:
+          output_dir: str = "data/processed/index.pkl") -> str:
     """Ingest data/raw/ and build the index under data/processed/"""
 
     if max_chunk_size is True:
@@ -62,13 +65,13 @@ def index(max_chunk_size: int = 2000,
 
     indexer: Indexer = Indexer()
     indexer.fit_transform(raw_text)
-    indexer.save_data(sources)
+    indexer.save_data(sources, output_dir)
 
     return ("Succesfully save index "
             "in 'data/processed/index.pkl'")
 
 
-def search(question: str, k: int = 10) -> str:
+def search(question: str, k: int = 10) -> MinimalSearchResults:
     """Return the top-k sources for a single query"""
 
     try:
@@ -93,23 +96,57 @@ def search(question: str, k: int = 10) -> str:
     question_sources: List[MinimalSource] = retriever.search(question_vectors,
                                                              k)[0]
 
-    for j, src in enumerate(question_sources):
-        generate_chunk_files(src, f"{j}")
+    # for j, src in enumerate(question_sources):
+    #     generate_chunk_files(src, f"{j}")
 
     result = MinimalSearchResults(question_id=pending_q.question_id,
                                   question=pending_q.question,
                                   retrieved_sources=question_sources)
 
-    create_json(result)
-    return "finish"
+    # create_json(result)
+    return result
 
 
-def search_dataset(dataset_path: str, k: int, save_directory: str) -> None:
+def search_dataset(dataset_path: str = "data/datasets/UnansweredQuestions/dataset_code_public.json",
+                    k: int = 10,
+                    save_directory: str = "data/output") -> None:
     """
     Run search over a whole dataset and write a
     StudentSearchResults JSON file.
     """
-    ...
+
+    try:
+        retriever: Retriever = Retriever()
+        unanswer_qs: List[UnansweredQuestion] = read_dataset(dataset_path)
+
+    except FileNotFoundError:
+        return ("Error: Unable to open 'data/processed/index.pkl': "
+                "File or directory does not exist.")
+    except PermissionError:
+        return ("Error: Unable to open 'data/processed/index.pkl': "
+                "Read permission denied.")
+    except ValueError as e:
+        return e
+    except Exception as e:
+        return ("Something happend with 'data/processed/index.pkl'. "
+                f"Please recreate index ({e})")
+
+    if k < 1:
+        return ("Invalid --k: Expected a minimum value of 1.")
+
+    search_results: List[MinimalSearchResults] = []
+
+    for unanswer_q in tqdm(unanswer_qs):
+        min_search = search(question=unanswer_q.question,
+                            k=k)
+        min_search.question_id = unanswer_q.question_id
+        search_results.append(min_search)
+
+    search_rs = StudentSearchResults(search_results=search_results,
+                                     k = k)
+    create_json(search_rs)
+    return "finish"
+    
 
 
 def answer() -> None:
@@ -147,10 +184,28 @@ def generate_chunk_files(chunk: MinimalSource, file_name: str) -> None:
         f.write(txt)
 
 
-def create_json(obj: MinimalSearchResults) -> None:
+def create_json(obj) -> None:
     """DEBUG"""
     with open("test.json", "w") as f:
         f.write(obj.model_dump_json(indent=4, ensure_ascii=False))
+
+def read_dataset(path: str) -> List[UnansweredQuestion]:
+    try:
+        with open(path, "r") as file:
+            data = json.load(file)
+            if data.get("rag_questions", None) is None:
+                raise ValueError("Invalid JSON format: "
+                                 "Expected a single root element named "
+                                 "'rag_questions'.")
+
+        return [UnansweredQuestion(**q) for q in tqdm(data["rag_questions"])]
+
+    except FileNotFoundError:
+        raise ValueError(f"Input file not found {path}")
+    except PermissionError:
+        raise ValueError(f"Permission denied reading: {path}")
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Invalid JSON in {path}: {e}")
 
 
 if __name__ == "__main__":

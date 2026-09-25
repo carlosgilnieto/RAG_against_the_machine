@@ -33,8 +33,8 @@ class Retriever:
         for question in similarity:
             # Devuelve los indices de las top_k puntuaciones más altas
             top_idx = np.argpartition(question, -top_k)[-top_k:]
-            print(question[top_idx])
-            print(np.argpartition(question, -top_k)[-top_k:])
+            # print(question[top_idx])
+            # print(np.argpartition(question, -top_k)[-top_k:])
 
             # Orden relativo en top_k
             order = np.argsort(question[top_idx])[::-1]

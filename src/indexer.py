@@ -23,17 +23,18 @@ class Indexer:
         self.matrix: Optional[spmatrix] = None
 
     def fit_transform(self, corpus: List[str]) -> Optional[spmatrix]:
-        # if self.matrix is None:
-        #     raise ValueError
         self.matrix = self.vectorizer.fit_transform(corpus)
+        if self.matrix is None:
+            raise ValueError
         return self.matrix
 
-    def save_data(self, sources: List[MinimalSource]) -> None:
+    def save_data(self, sources: List[MinimalSource], output_dir: str) -> None:
         """Guardar en memoria los datos necesarios para que
         en proximas peticiones no tener que hacer el fit_transform"""
+
         if self.matrix is None:
             raise ValueError
         savefile = SaveFile(self.vectorizer, self.matrix, sources)
 
-        with open('data/processed/index.pkl', 'wb') as f:
+        with open(output_dir, 'wb') as f:
             pickle.dump(savefile, f, pickle.HIGHEST_PROTOCOL)

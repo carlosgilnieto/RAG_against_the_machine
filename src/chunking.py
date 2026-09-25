@@ -1,7 +1,7 @@
 import ast
 import re
 
-from tqdm import trange
+from tqdm import tqdm
 from pathlib import Path
 from abc import ABC, abstractmethod
 from typing import List, Tuple, Optional, Generic, TypeVar
@@ -21,8 +21,8 @@ def make_chunks(paths: List[Path],
     chunks: List[ChunkWithSource] = []
     chunker: Optional[PyChunker | MdChunker] = None
 
-    for i in trange(len(paths), desc="Open files from data/raw and chunking"):
-        path = paths[i]
+    for path in tqdm(paths, desc="Open files from data/raw and chunking"):
+        # path = paths[i]
 
         with open(path, "r") as f:
 
