@@ -23,8 +23,8 @@ class Indexer:
         self.matrix: Optional[spmatrix] = None
 
     def fit_transform(self, corpus: List[str]) -> Optional[spmatrix]:
-        if self.matrix is None:
-            raise ValueError
+        # if self.matrix is None:
+        #     raise ValueError
         self.matrix = self.vectorizer.fit_transform(corpus)
         return self.matrix
 

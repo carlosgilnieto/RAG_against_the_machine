@@ -1,7 +1,8 @@
 import ast
 import re
-from tqdm import trange
 
+from tqdm import trange
+from pathlib import Path
 from abc import ABC, abstractmethod
 from typing import List, Tuple, Optional, Generic, TypeVar
 
@@ -12,7 +13,7 @@ T = TypeVar("T")  # Tipado Generico de variable
 ChunkWithSource = Tuple[str, MinimalSource]
 
 
-def make_chunks(paths: List[str],
+def make_chunks(paths: List[Path],
                 max_chunk_size: int) -> List[ChunkWithSource]:
 
     # Tengo que combrobar que el archivo tiene contenido
@@ -22,8 +23,6 @@ def make_chunks(paths: List[str],
 
     for i in trange(len(paths), desc="Open files from data/raw and chunking"):
         path = paths[i]
-        filename = path.split("/")[-1]
-        extension = filename.split(".")[-1]
 
         with open(path, "r") as f:
 
@@ -31,11 +30,11 @@ def make_chunks(paths: List[str],
             if len(txt.strip()) == 0:
                 continue
 
-            if extension == "py":
-                chunker = PyChunker(txt, path=path,
+            if path.suffix == "py":
+                chunker = PyChunker(txt, path=path.as_posix(),
                                     max_chunk_size=max_chunk_size)
             else:
-                chunker = MdChunker(txt, path=path,
+                chunker = MdChunker(txt, path=path.as_posix(),
                                     max_chunk_size=max_chunk_size)
             if chunker:
                 chunker.chunk()

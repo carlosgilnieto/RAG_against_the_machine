@@ -3,6 +3,7 @@ import fire
 
 from typing import List
 from scipy.sparse import spmatrix
+from pathlib import Path
 
 from src.data_models import (MinimalSource,
                              MinimalSearchResults,
@@ -12,14 +13,13 @@ from src.retriever import Retriever
 from src.chunking import make_chunks
 
 
-def search_files() -> List[str]:
-    py_paths: List[str] = glob.glob(r"./data/raw/vllm-0.10.1/vllm/**/*.py",
-                                    recursive=True)
-    md_paths: List[str] = glob.glob(r"./data/raw/vllm-0.10.1/docs/**/*.md",
-                                    recursive=True)
+def search_files(data_dir: str) -> List[Path]:
+    print("Searching .py & .md files in data/raw")
+    py_paths: List[Path] = list(Path(data_dir).rglob("*.py"))
+    md_paths: List[Path] = list(Path(data_dir).rglob("*.md"))
 
-    # py_paths: List = glob.glob(r"./data/raw/**/*.py", recursive=True)
-    # md_paths: List = glob.glob(r"./data/raw/**/*.md", recursive=True)
+    # py_paths: List = glob.glob(r"./data/raw/vllm-0.10.1/vllm/**/*.py", recursive=True)
+    # md_paths: List = glob.glob(r"./data/raw/vllm-0.10.1/docs/**/*.md", recursive=True)
 
     # py_paths: List = []
     # md_paths: List = []
@@ -30,10 +30,13 @@ def search_files() -> List[str]:
 
     # md_paths = ["data/raw/vllm-0.10.1/docs/configuration/optimization.md"]
 
+    print(f"Find {len(py_paths + md_paths)} files")
     return py_paths + md_paths
 
 
-def index(max_chunk_size: int = 2000) -> str:
+def index(max_chunk_size: int = 2000,
+          data_dir: str = "data/raw",
+          output_dir: str = "data/processed") -> str:
     """Ingest data/raw/ and build the index under data/processed/"""
 
     if max_chunk_size is True:
@@ -49,7 +52,7 @@ def index(max_chunk_size: int = 2000) -> str:
     if max_chunk_size <= 0 or max_chunk_size > 2000:
         return "Invalid --max_chunk_size value: Must be between 1 and 2000."
 
-    paths = search_files()
+    paths = search_files(data_dir)
     if len(paths) == 0:
         return "No files found: Unable to locate .py or .md files in data/raw."
 
@@ -101,7 +104,7 @@ def search(question: str, k: int = 10) -> str:
     return "finish"
 
 
-def search_dataset() -> None:
+def search_dataset(dataset_path: str, k: int, save_directory: str) -> None:
     """
     Run search over a whole dataset and write a
     StudentSearchResults JSON file.
