@@ -10,8 +10,7 @@ from src.data_models import MinimalSource
 
 
 class Retriever:
-    def __init__(self) -> None:
-        savefile: SaveFile = self.load_data()
+    def __init__(self, savefile: SaveFile) -> None:
         self.vectorizer = savefile.vectorizer
         self.matrix = savefile.matrix
         self.sources = savefile.sources
@@ -44,6 +43,6 @@ class Retriever:
                                    for i in chunks_idx])
         return querys_sources
 
-    def load_data(self) -> SaveFile:
-        with open('data/processed/index.pkl', 'rb') as f:
-            return cast(SaveFile, pickle.load(f))
+def load_savefile(path: str) -> SaveFile:
+    with open(path, 'rb') as f:
+        return cast(SaveFile, pickle.load(f))
