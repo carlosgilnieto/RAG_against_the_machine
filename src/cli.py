@@ -13,15 +13,14 @@ from src.indexer import Indexer
 from src.retriever import Retriever, load_savefile
 from src.chunking import make_chunks
 
+
 class Rag:
     def __init__(self) -> None:
         self.retriever: Optional[Retriever] = None
 
-
-
     def index(self, max_chunk_size: int = 2000,
-            data_dir: str = "data/raw",
-            output_dir: str = "data/processed/index.pkl") -> str:
+              data_dir: str = "data/raw",
+              output_dir: str = "data/processed/index.pkl") -> str:
         """Ingest data/raw/ and build the index under data/processed/"""
 
         if max_chunk_size is True:
@@ -70,29 +69,30 @@ class Rag:
         self.load_index(index_dir)
 
         if k < 1:
-            return ("Invalid --k: Expected a minimum value of 1.")
+            print("Invalid --k: Expected a minimum value of 1.")
         if question.strip() == "":
-            return ("Invalid question: Question cannot be an empty string")
+            print("Invalid question: Question cannot be an empty string")
 
         pending_q: UnansweredQuestion = UnansweredQuestion(question=question)
         question_vectors: spmatrix = (self.retriever.transform([pending_q.question]))
-        question_sources: List[MinimalSource] = (self.retriever.search(question_vectors,
-                                                             k)[0])
+        question_sources: List[MinimalSource] = (
+            self.retriever.search(question_vectors,
+                                  k)[0])
 
         # for j, src in enumerate(question_sources):
         #     generate_chunk_files(src, f"{j}")
 
         result = MinimalSearchResults(question_id=pending_q.question_id,
-                                    question=pending_q.question,
-                                    retrieved_sources=question_sources)
+                                      question=pending_q.question,
+                                      retrieved_sources=question_sources)
 
         # create_json(result)
         return result
 
     def search_dataset(self, dataset_path: str = "data/datasets/UnansweredQuestions/dataset_code_public.json",
-                        k: int = 10,
-                        save_directory: str = "data/output",
-                        index_dir: str = "data/processed/index.pkl") -> None:
+                       k: int = 10,
+                       save_directory: str = "data/output",
+                       index_dir: str = "data/processed/index.pkl") -> None:
         """
         Run search over a whole dataset and write a
         StudentSearchResults JSON file.

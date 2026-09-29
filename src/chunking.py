@@ -30,7 +30,7 @@ def make_chunks(paths: List[Path],
             if len(txt.strip()) == 0:
                 continue
 
-            if path.suffix == "py":
+            if path.suffix == ".py":
                 chunker = PyChunker(txt, path=path.as_posix(),
                                     max_chunk_size=max_chunk_size)
             else:

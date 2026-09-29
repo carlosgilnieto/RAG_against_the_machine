@@ -39,6 +39,9 @@ index:
 search:
 	@$(PYTHON) $(MAIN) search "What activation formats does the fused batched MoE layer return in vLLM?", --k 10
 
+search-dataset:
+	@$(PYTHON) $(MAIN) search_dataset
+
 install:
 # Create a symbolic link to the .venv in sgoinfre
 	@if [ ! -L .venv ]; then \

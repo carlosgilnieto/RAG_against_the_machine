@@ -43,6 +43,7 @@ class Retriever:
                                    for i in chunks_idx])
         return querys_sources
 
+
 def load_savefile(path: str) -> SaveFile:
     with open(path, 'rb') as f:
         return cast(SaveFile, pickle.load(f))
