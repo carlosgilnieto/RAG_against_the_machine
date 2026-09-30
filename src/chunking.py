@@ -202,7 +202,7 @@ class PyChunker(Chunker[ast.stmt]):
         print("===", str(type(unit))[12:-2], "===")
         print("size: ", self.get_unit_size(unit))
         print(f"ln: {unit.lineno},Col {unit.col_offset + 1}")
-        print(f"ln: {unit.end_lineno},Col {(unit.end_col_offset or 0 )+ 1}\n")
+        print(f"ln: {unit.end_lineno},Col {(unit.end_col_offset or 0) + 1}\n")
 
 
 class ChunkBuilder:

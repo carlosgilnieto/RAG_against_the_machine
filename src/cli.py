@@ -1,16 +1,20 @@
 import json
+from fire.core import FireError
 
 from tqdm import tqdm
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Dict, Optional
 from scipy.sparse import spmatrix
 
 from src.data_models import (MinimalSource,
                              MinimalSearchResults,
                              UnansweredQuestion,
-                             StudentSearchResults)
+                             AnsweredQuestion,
+                             StudentSearchResults,
+                             RagDataset)
 from src.indexer import Indexer
 from src.retriever import Retriever, load_savefile
+from src.evaluation import get_iou, recall
 from src.chunking import make_chunks
 
 
@@ -20,27 +24,12 @@ class Rag:
 
     def index(self, max_chunk_size: int = 2000,
               data_dir: str = "data/raw",
-              output_dir: str = "data/processed/index.pkl") -> str:
+              output_dir: str = "data/processed/index.pkl") -> None:
         """Ingest data/raw/ and build the index under data/processed/"""
 
-        if max_chunk_size is True:
-            return ("Invalid --max_chunk_size: "
-                    "Value cannot be empty. Must be an integer from 1 to 2000.")
-
-        try:
-            max_chunk_size = int(max_chunk_size)
-        except ValueError:
-            return ("Invalid --max_chunk_size: Expected "
-                    "an integer value from 1 to 2000.")
-
-        if max_chunk_size <= 0 or max_chunk_size > 2000:
-            return "Invalid --max_chunk_size value: Must be between 1 and 2000."
-
-        paths = self.search_files(data_dir)
-        if len(paths) == 0:
-            return "No files found: Unable to locate .py or .md files in data/raw."
-
-        chunks = make_chunks(paths, max_chunk_size)
+        max_chunk_size = self.to_int(max_chunk_size)
+        k_paths = self.search_files(data_dir)
+        chunks = make_chunks(k_paths, max_chunk_size)
 
         raw_text, sources = map(list, zip(*chunks))
 
@@ -48,8 +37,8 @@ class Rag:
         indexer.fit_transform(raw_text)
         indexer.save_data(sources, output_dir)
 
-        return ("Succesfully save index "
-                "in 'data/processed/index.pkl'")
+        print("Succesfully save index "
+              "in 'data/processed/index.pkl'")
 
     # region index_utils
     def search_files(self, data_dir: str) -> List[Path]:
@@ -57,52 +46,86 @@ class Rag:
         py_paths: List[Path] = list(Path(data_dir).rglob("*.py"))
         md_paths: List[Path] = list(Path(data_dir).rglob("*.md"))
 
-        print(f"Find {len(py_paths + md_paths)} files")
-        return py_paths + md_paths
+        paths: List[Path] = py_paths + md_paths
+        print(f"Find {len(paths)} files")
+        if len(paths) == 0:
+            raise FireError("No files found: Unable to locate "
+                            ".py or .md files in data/raw.")
+
+        return paths
+
+    def to_int(self, value: int) -> int:
+
+        if value is True:
+            raise FireError("Invalid --max_chunk_size: "
+                            "Value cannot be empty. "
+                            "Must be an integer from 1 to 2000.")
+        try:
+            value = int(value)
+        except ValueError:
+            raise FireError("Invalid --max_chunk_size: Expected "
+                            "an integer value from 1 to 2000.")
+
+        if value <= 0 or value > 2000:
+            raise FireError("Invalid --max_chunk_size value: "
+                            "Must be between 1 and 2000.")
+
+        return value
+
     # endregion
 
     def search(self, question: str,
                k: int = 10,
-               index_dir: str = "data/processed/index.pkl") -> MinimalSearchResults:
+               index_dir: str = "data/processed/index.pkl"
+               ) -> MinimalSearchResults:
         """Return the top-k sources for a single query"""
 
-        self.load_index(index_dir)
+        chunk_nb = self.load_index(index_dir)
+        if self.retriever is None:
+            raise FireError("Index was not load")
 
-        if k < 1:
-            print("Invalid --k: Expected a minimum value of 1.")
+        if k < 1 or k >= chunk_nb:
+            raise FireError("Invalid --k: Expected a minimum value of 1.")
         if question.strip() == "":
-            print("Invalid question: Question cannot be an empty string")
+            raise FireError("Invalid question: "
+                            "Question cannot be an empty string")
 
         pending_q: UnansweredQuestion = UnansweredQuestion(question=question)
-        question_vectors: spmatrix = (self.retriever.transform([pending_q.question]))
+
+        question_vectors: spmatrix = (self.
+                                      retriever.
+                                      transform([pending_q.question]))
         question_sources: List[MinimalSource] = (
             self.retriever.search(question_vectors,
                                   k)[0])
-
-        # for j, src in enumerate(question_sources):
-        #     generate_chunk_files(src, f"{j}")
 
         result = MinimalSearchResults(question_id=pending_q.question_id,
                                       question=pending_q.question,
                                       retrieved_sources=question_sources)
 
-        # create_json(result)
         return result
 
-    def search_dataset(self, dataset_path: str = "data/datasets/UnansweredQuestions/dataset_code_public.json",
+    def search_dataset(self,
+                       dataset_path: str = ("data/datasets/"
+                                            "UnansweredQuestions/"
+                                            "dataset_code_public.json"),
                        k: int = 10,
-                       save_directory: str = "data/output",
-                       index_dir: str = "data/processed/index.pkl") -> None:
+                       save_file: str = "data/output/results.json",
+                       index_dir: str = "data/processed/index.pkl"
+                       ) -> None:
         """
         Run search over a whole dataset and write a
         StudentSearchResults JSON file.
         """
 
-        self.load_index(index_dir)
+        chunk_nb = self.load_index(index_dir)
+        if self.retriever is None:
+            raise FireError("Index was not load")
+
         unanswer_qs: List[UnansweredQuestion] = self.read_dataset(dataset_path)
 
-        if k < 1:
-            return ("Invalid --k: Expected a minimum value of 1.")
+        if k < 1 or k >= chunk_nb:
+            raise FireError("Invalid --k: Expected a minimum value of 1.")
 
         search_results: List[MinimalSearchResults] = []
 
@@ -113,41 +136,71 @@ class Rag:
             search_results.append(min_search)
 
         search_rs = StudentSearchResults(search_results=search_results,
-                                        k = k)
-        self.create_json(search_rs)
-        return "finish"
+                                         k=k)
+        with open(save_file, "w") as f:
+            f.write(search_rs.model_dump_json(indent=4, ensure_ascii=False))
+
+        # return search_rs
+
+    def evaluate(self,
+                 student_search_results_path: str = "data/output/results.json",
+                 dataset_path = "data/datasets/AnsweredQuestions/dataset_code_public.json"):
+        """Compara el resultado sacado por nostros y lo compara con un ground-truth"""
+
+        with open(student_search_results_path, "r") as f:
+            search_rs: StudentSearchResults = (StudentSearchResults.
+                                               model_validate(json.load(f)))
+        with open(dataset_path, "r") as f:
+            data = json.load(f)
+        rag_questions = data.get("rag_questions")
+
+        if rag_questions is None:
+            raise FireError("dataset empty or invalid")
+
+        answereds: List[AnsweredQuestion] = [AnsweredQuestion(**q)
+                                             for q in rag_questions]
+
+        questions_ids: Dict[str, AnsweredQuestion] = {q.question_id : q
+                                                      for q in answereds}
+
+        for k in [1, 3, 5, 10]:
+            for q_id in questions_ids:
+                sources = q_id.sources[:k] # Lista de sources hasta K
+                sources_finding = 0
+                for q in questions_ids:
+                    
+
+
+        
 
     # region search_utils
 
-    def load_index(self, data_dir: str) -> None:
+    def load_index(self, data_dir: str) -> int:
         if self.retriever is None:
             try:
                 self.retriever = Retriever(load_savefile(data_dir))
             except FileNotFoundError:
-                print(f"Error: Unable to open {data_dir}: "
-                      "File or directory does not exist.")
+                raise FireError(f"Unable to open {data_dir}: "
+                                "File or directory does not exist.")
             except PermissionError:
-                print(f"Error: Unable to open {data_dir}: "
-                      "Read permission denied.")
+                raise FireError(f"Unable to open {data_dir}: "
+                                "Read permission denied.")
             except Exception:
-                print(f"Something happend with {data_dir}. "
-                       "Please recreate index")
+                raise FireError(f"Something happend with {data_dir}. "
+                                "Please recreate index")
+        return len(self.retriever.sources)
 
-    def create_json(self, obj) -> None:
-        """DEBUG"""
-        with open("test.json", "w") as f:
-            f.write(obj.model_dump_json(indent=4, ensure_ascii=False))
-
-    def read_dataset(sefl, path: str) -> List[UnansweredQuestion]:
+    def read_dataset(self, path: str) -> List[UnansweredQuestion]:
         try:
             with open(path, "r") as file:
                 data = json.load(file)
                 if data.get("rag_questions", None) is None:
                     raise ValueError("Invalid JSON format: "
-                                    "Expected a single root element named "
-                                    "'rag_questions'.")
+                                     "Expected a single root element named "
+                                     "'rag_questions'.")
 
-            return [UnansweredQuestion(**q) for q in tqdm(data["rag_questions"])]
+            return [UnansweredQuestion(**q)
+                    for q in tqdm(data["rag_questions"])]
 
         except FileNotFoundError:
             raise ValueError(f"Input file not found {path}")
