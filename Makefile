@@ -14,7 +14,7 @@ RESET   := \033[0m
 
 
 # === General ===
-PYTHON = uv run --no-sync python -m
+PYTHON = uv run python -m
 MAIN = src
 FLAGS =
 
@@ -39,11 +39,17 @@ index:
 search:
 	@$(PYTHON) $(MAIN) search "What activation formats does the fused batched MoE layer return in vLLM?", --k 10
 
-search-dataset:
-	@$(PYTHON) $(MAIN) search_dataset
+search-dataset-docs:
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --save_file "data/output/results_docs.json"
 
-evaluate:
-	@$(PYTHON) $(MAIN) evaluate
+search-dataset-code:
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --save_file "data/output/results_code.json"
+
+evaluate-docs:
+	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/results_docs.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_docs_public.json"
+
+evaluate-code:
+	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/results_code.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_code_public.json"
 
 install:
 # Create a symbolic link to the .venv in sgoinfre

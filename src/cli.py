@@ -14,7 +14,7 @@ from src.data_models import (MinimalSource,
                              RagDataset)
 from src.indexer import Indexer
 from src.retriever import Retriever, load_savefile
-from src.evaluation import recall, get_results_id_map, truncate_dataset
+from src.evaluation import recall, get_results_id_map #, truncate_dataset
 from src.chunking import make_chunks
 
 
@@ -23,7 +23,7 @@ class Rag:
         self.retriever: Optional[Retriever] = None
 
     def index(self, max_chunk_size: int = 2000,
-              data_dir: str = "data/raw",
+              data_dir: str = "data/raw/vllm-0.10.1",
               output_dir: str = "data/processed/index.pkl") -> None:
         """Ingest data/raw/ and build the index under data/processed/"""
 
@@ -43,8 +43,8 @@ class Rag:
     # region index_utils
     def search_files(self, data_dir: str) -> List[Path]:
         print("Searching .py & .md files in data/raw")
-        py_paths: List[Path] = list(Path(data_dir).rglob("*.py"))
-        md_paths: List[Path] = list(Path(data_dir).rglob("*.md"))
+        py_paths: List[Path] = list(Path(data_dir + "/vllm/").rglob("*.py"))
+        md_paths: List[Path] = list(Path(data_dir + "/docs/").rglob("*.md"))
 
         paths: List[Path] = py_paths + md_paths
         print(f"Find {len(paths)} files")
@@ -144,10 +144,10 @@ class Rag:
 
     def evaluate(self,
                  student_search_results_path: str = "data/output/results.json",
-                 dataset_path: str = "data/datasets/AnsweredQuestions/dataset_code_public.json"):
+                 dataset_path: str = "data/datasets/AnsweredQuestions/dataset_code_public.json") -> None:
         """Compara el resultado sacado por nostros y lo compara con un ground-truth"""
 
-        ks = [1, 3, 5, 10, 20]
+        ks = [1, 3, 5, 10]
 
         with open(dataset_path, "r") as f:
             data = json.load(f)
