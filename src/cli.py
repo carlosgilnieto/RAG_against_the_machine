@@ -147,7 +147,7 @@ class Rag:
                  dataset_path: str = "data/datasets/AnsweredQuestions/dataset_code_public.json") -> None:
         """Compara el resultado sacado por nostros y lo compara con un ground-truth"""
 
-        ks = [1, 3, 5, 10]
+        ks = [5]
 
         with open(dataset_path, "r") as f:
             data = json.load(f)

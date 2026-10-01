@@ -40,10 +40,10 @@ search:
 	@$(PYTHON) $(MAIN) search "What activation formats does the fused batched MoE layer return in vLLM?", --k 10
 
 search-dataset-docs:
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --save_file "data/output/results_docs.json"
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --save_file "data/output/results_docs.json" --k 20
 
 search-dataset-code:
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --save_file "data/output/results_code.json"
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --save_file "data/output/results_code.json" --k 20
 
 evaluate-docs:
 	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/results_docs.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_docs_public.json"

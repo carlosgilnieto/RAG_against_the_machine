@@ -3,9 +3,7 @@ from typing import Dict, List
 from src.data_models import (StudentSearchResults,
                              MinimalSearchResults,
                              AnsweredQuestion,
-                             UnansweredQuestion,
                              MinimalSource)
-
 
 AnsweredMap = Dict[str, MinimalSearchResults]
 
@@ -34,12 +32,13 @@ def get_iou(student_search: MinimalSource,
 def recall(results_id_map: Dict[str, MinimalSearchResults],
            ground_truth: List[AnsweredQuestion],
            k: int = 5) -> float:
-
+    checker = RecallChecker()
     recalls: List[float] = []
 
     for answer in ground_truth:
         result: MinimalSearchResults | None = results_id_map.get(answer.
                                                                  question_id)
+        checker.check(result, answer)
         if result is None:
             recalls.append(0.0)
             continue
@@ -53,6 +52,7 @@ def recall(results_id_map: Dict[str, MinimalSearchResults],
                     break
         recall_questions = finded / len(answer.sources)
         recalls.append(recall_questions)
+    print(checker)
     return sum(recalls) / len(recalls)
 
 
@@ -70,24 +70,36 @@ class RecallChecker:
         self.vocab: int = 0 # Numero de preguntas que no coincide el file_path en ningun source
         self.chunking: int = 0 # file_path correcto pero otro rango de caracteres
         self.ranking: int = 0 # file_path y rango correcto pero fuera de top-5
+        self.total: int = 0
 
     def check(self, search_rs: MinimalSearchResults, correct_src: MinimalSource):
+        self.total += 1
+        first_overlap = None   # puesto del primer resultado que solapa
+        same_file = False      # ¿hubo algún resultado del mismo archivo?
 
-        # Si ninguna de los sources obtenidos coincide con el path de la correcta
-        if all(src.file_path == correct_src.file_path for src in search_rs.retrieved_sources):
-            self.vocab += 1
+        for i, src in enumerate(search_rs.retrieved_sources):
+            if src.file_path != correct_src.file_path:
+                continue                      # otro archivo: se ignora
+            same_file = True
+            if get_iou(src, correct_src) >= 0.05:
+                first_overlap = i
+                break                         # solo aquí se corta
+
+        if first_overlap is not None:
+            if first_overlap < 5:
+                self.ok += 1
+            else:
+                self.ranking += 1
+        elif same_file:
+            self.chunking += 1
         else:
-            for i, src in enumerate(search_rs.retrieved_sources):
-                if src.file_path == correct_src.file_path:
-                    if i < 5:
-                        if get_iou(src, correct_src) > 0.05:
-                            self.ok
-                    else:
-                        if get_iou(src, correct_src) > 0.05:
-                            self.ranking
-                        else:
-                            self.chunking
+            self.vocab += 1
 
+    def __str__(self) -> str:
+        return (f"ok: {self.ok}/{self.total}\n"
+                f"vocab: {self.vocab}/{self.total}\n",
+                f"ranking: {self.ranking}/{self.total}\n",
+                f"chunking: {self.chunking}/{self.total}\n")
 
 
 def chunk_file(source: MinimalSource, file_name: str) -> None:
