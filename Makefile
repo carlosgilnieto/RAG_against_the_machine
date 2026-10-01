@@ -42,6 +42,9 @@ search:
 search-dataset:
 	@$(PYTHON) $(MAIN) search_dataset
 
+evaluate:
+	@$(PYTHON) $(MAIN) evaluate
+
 install:
 # Create a symbolic link to the .venv in sgoinfre
 	@if [ ! -L .venv ]; then \

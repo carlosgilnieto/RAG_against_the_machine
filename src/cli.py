@@ -14,7 +14,7 @@ from src.data_models import (MinimalSource,
                              RagDataset)
 from src.indexer import Indexer
 from src.retriever import Retriever, load_savefile
-from src.evaluation import get_iou, recall
+from src.evaluation import recall, get_results_id_map, truncate_dataset
 from src.chunking import make_chunks
 
 
@@ -144,34 +144,35 @@ class Rag:
 
     def evaluate(self,
                  student_search_results_path: str = "data/output/results.json",
-                 dataset_path = "data/datasets/AnsweredQuestions/dataset_code_public.json"):
+                 dataset_path: str = "data/datasets/AnsweredQuestions/dataset_code_public.json"):
         """Compara el resultado sacado por nostros y lo compara con un ground-truth"""
+
+        ks = [1, 3, 5, 10, 20]
+
+        with open(dataset_path, "r") as f:
+            data = json.load(f)
+        rag_dataset = RagDataset.model_validate(data)
+
+        # Test to force a k value 0 or 1.
+        # copy_rag_dataset = RagDataset.model_validate(data)
+        # testing = StudentSearchResults(search_results=truncate_dataset(copy_rag_dataset.rag_questions),
+        #                                k=1)
+        # results_id_map: Dict[str,
+        #                      MinimalSearchResults
+        #                      ] = get_results_id_map(testing)
 
         with open(student_search_results_path, "r") as f:
             search_rs: StudentSearchResults = (StudentSearchResults.
                                                model_validate(json.load(f)))
-        with open(dataset_path, "r") as f:
-            data = json.load(f)
-        rag_questions = data.get("rag_questions")
 
-        if rag_questions is None:
-            raise FireError("dataset empty or invalid")
+        results_id_map: Dict[
+                            str,
+                            MinimalSearchResults
+                            ] = get_results_id_map(search_rs)
 
-        answereds: List[AnsweredQuestion] = [AnsweredQuestion(**q)
-                                             for q in rag_questions]
+        for k in ks:
+            print(f"Recall@{k}:", recall(results_id_map, rag_dataset.rag_questions, k))
 
-        questions_ids: Dict[str, AnsweredQuestion] = {q.question_id : q
-                                                      for q in answereds}
-
-        for k in [1, 3, 5, 10]:
-            for q_id in questions_ids:
-                sources = q_id.sources[:k] # Lista de sources hasta K
-                sources_finding = 0
-                for q in questions_ids:
-                    
-
-
-        
 
     # region search_utils
 
