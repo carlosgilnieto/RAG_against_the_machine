@@ -9,12 +9,12 @@ from scipy.sparse import spmatrix
 from src.data_models import (MinimalSource,
                              MinimalSearchResults,
                              UnansweredQuestion,
-                             AnsweredQuestion,
                              StudentSearchResults,
-                             RagDataset)
+                             RagDataset,
+                             Chunk)
 from src.indexer import Indexer
 from src.retriever import Retriever, load_savefile
-from src.evaluation import recall, get_results_id_map #, truncate_dataset
+from src.evaluation import recall, get_results_id_map, chunk_file #, truncate_dataset
 from src.chunking import make_chunks
 
 
@@ -29,12 +29,14 @@ class Rag:
 
         max_chunk_size = self.to_int(max_chunk_size)
         k_paths = self.search_files(data_dir)
-        chunks = make_chunks(k_paths, max_chunk_size)
+        chunks: List[Chunk] = make_chunks(k_paths, max_chunk_size)
 
-        raw_text, sources = map(list, zip(*chunks))
+        raw_text = [c.text for c in chunks]
+        sources = [c.source for c in chunks]
+        text_to_index = [c.text_to_index for c in chunks]
 
         indexer: Indexer = Indexer()
-        indexer.fit_transform(raw_text)
+        indexer.fit_transform(text_to_index)
         indexer.save_data(sources, output_dir)
 
         print("Succesfully save index "

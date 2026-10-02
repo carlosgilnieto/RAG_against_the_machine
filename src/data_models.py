@@ -1,6 +1,6 @@
 import uuid
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional
 
 
 class MinimalSource(BaseModel):
@@ -48,3 +48,13 @@ class StudentSearchResults(BaseModel):
 class StudentSearchResultsAndAnswer(BaseModel):
     search_results: List[MinimalAnswer]
     k: int
+
+
+class Chunk(BaseModel):
+    text: str
+    source: MinimalSource
+    context: Optional[str]
+
+    @property
+    def text_to_index(self) -> str:
+        return ">".join(self.context) + "\n" + self.text

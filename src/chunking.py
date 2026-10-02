@@ -6,7 +6,7 @@ from pathlib import Path
 from abc import ABC, abstractmethod
 from typing import List, Tuple, Optional, Generic, TypeVar
 
-from src.data_models import MinimalSource
+from src.data_models import MinimalSource, Chunk
 
 
 T = TypeVar("T")  # Tipado Generico de variable
@@ -14,11 +14,11 @@ ChunkWithSource = Tuple[str, MinimalSource]
 
 
 def make_chunks(paths: List[Path],
-                max_chunk_size: int) -> List[ChunkWithSource]:
+                max_chunk_size: int) -> List[Chunk]:
 
     # Tengo que combrobar que el archivo tiene contenido
 
-    chunks: List[ChunkWithSource] = []
+    chunks: List[Chunk] = []
     chunker: Optional[PyChunker | MdChunker] = None
 
     for path in tqdm(paths, desc="Open files from data/raw and chunking"):
@@ -40,14 +40,14 @@ def make_chunks(paths: List[Path],
                 chunker.chunk()
             # chunker.generate_chunk_files(chunker.chunks, filename)
             chunks += chunker.chunks
-    print(f"Generated {len(chunks)} chunks")
+    print(f"Generated {len(chunks)} chunks [{max_chunk_size}]")
     return chunks
 
 
 class Chunker(ABC, Generic[T]):
     def __init__(self, txt: str, path: str,
                  max_chunk_size: int):
-        self.chunks: List[ChunkWithSource] = []
+        self.chunks: List[Chunk] = []
         self.original_txt: str = txt
         self.path: str = path
         self.max_chunk_size: int = max_chunk_size
@@ -59,50 +59,54 @@ class Chunker(ABC, Generic[T]):
         """
         offsets: List[int] = [0]
 
-        lines = self.original_txt.splitlines()
+        lines = self.original_txt.splitlines(keepends=True)
         for line in lines:
-            offsets.append(offsets[-1] + len(line) + 1)
+            offsets.append(offsets[-1] + len(line))
         self.start_offsets = offsets
         return self.start_offsets
 
-    def chunk(self) -> List[ChunkWithSource]:
+    def chunk(self) -> List[Chunk]:
         self.start_offsets = self.calculate_file_start_offsets()
         tree = self.parse()
-        self.chunking(tree)
+        self.chunking(tree, [])
         return self.chunks
 
     @abstractmethod
     def parse(self) -> List[T]:
         ...
 
-    def chunking(self, tree: List[T]) -> None:
+    def chunking(self, tree: List[T], context: List[str]) -> None:
 
         builder = ChunkBuilder(self.max_chunk_size)
 
         for unit in tree:
             if builder.exceeds_limit(self.get_unit_size(unit)):
                 if builder.get_size() > 0:
-                    self.save_chunk(builder)
+                    self.save_chunk(builder, context)
                 builder = ChunkBuilder(self.max_chunk_size)
 
                 childrens: Optional[List[T]] = self.get_children(unit)
                 if childrens is not None:
-                    self.chunking(childrens)
+                    label: str = self.get_context_label(unit)
+                    new_context: str = context
+                    if label and (not context or label != context[-1]):
+                        new_context = context + [label]
+                    self.chunking(childrens, new_context)
                 else:
-                    self.chunking_by_lenght(unit)
+                    self.chunking_by_lenght(unit, context)
 
             else:
                 if not builder.will_fit(self.get_last_char_index(unit)):
                     if builder.get_size() > 0:
-                        self.save_chunk(builder)
+                        self.save_chunk(builder, context)
                     builder = ChunkBuilder(self.max_chunk_size)
 
                 builder.add_unit(self.get_first_char_index(unit),
                                  self.get_last_char_index(unit))
         if builder.get_size() > 0:
-            self.save_chunk(builder)
+            self.save_chunk(builder, context)
 
-    def chunking_by_lenght(self, unit: T) -> None:
+    def chunking_by_lenght(self, unit: T, context: str) -> None:
         last_index = self.get_last_char_index(unit)
         first_index = self.get_first_char_index(unit)
         limit_index = first_index
@@ -111,15 +115,19 @@ class Chunker(ABC, Generic[T]):
             limit_index += self.max_chunk_size
             builder = ChunkBuilder(self.max_chunk_size)
             builder.add_unit(first_index, min(limit_index, last_index))
-            self.save_chunk(builder)
+            self.save_chunk(builder, context)
             first_index = limit_index
 
-    def save_chunk(self, builder: 'ChunkBuilder') -> None:
+    def save_chunk(self, builder: 'ChunkBuilder', context: List[str]) -> None:
         """Crea un MinimalSource"""
         first_index = builder.first_index
         last_index = builder.last_index
         txt: str = self.original_txt[first_index:last_index]
-        self.chunks.append((txt, builder.to_minimal_source(self.path)))
+        chunk = Chunk(text=txt,
+                      source=builder.to_minimal_source(self.path),
+                      context=">".join(context))
+        self.chunks.append(chunk)
+        # self.chunks.append((txt, builder.to_minimal_source(self.path)))
 
     @abstractmethod
     def get_children(self, unit: T) -> Optional[List[T]]:
@@ -145,6 +153,13 @@ class Chunker(ABC, Generic[T]):
         """
         ...
     # endregion
+
+    @abstractmethod
+    def get_context_label(self, unit: T) -> Optional[str]:
+        """
+        Devuel la ruta de los encabezados
+        """
+        ...
 
     def generate_chunk_files(self,
                              chunks: List[MinimalSource],
@@ -174,6 +189,13 @@ class PyChunker(Chunker[ast.stmt]):
         if hasattr(unit, "body"):
             body: List[ast.stmt] = unit.body
             return body
+        return None
+
+    def get_context_label(self, unit: ast.stmt) -> Optional[str]:
+        if isinstance(unit, (ast.ClassDef,
+                             ast.FunctionDef,
+                             ast.AsyncFunctionDef)):
+            return unit.name
         return None
 
     # region Indexs
@@ -339,6 +361,9 @@ class MdChunker(Chunker[MdNode]):
             return True
         return False
 # endregion
+
+    def get_context_label(self, unit: MdNode) -> Optional[str]:
+        return unit.header
 
     def get_children(self, unit: MdNode) -> Optional[List[MdNode]]:
         return unit.childrens
