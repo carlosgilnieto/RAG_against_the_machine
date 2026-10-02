@@ -34,22 +34,23 @@ run:
 	@$(PYTHON) $(MAIN) $(FLAGS)
 
 index:
-	@$(PYTHON) $(MAIN) index --max_chunk_size 2000
+	@$(PYTHON) $(MAIN) index --max_chunk_size $(SIZE)
 
 search:
 	@$(PYTHON) $(MAIN) search "What activation formats does the fused batched MoE layer return in vLLM?", --k 10
 
 search-dataset-docs:
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --save_file "data/output/results_docs.json" --k 20
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --save_file "data/output/results_docs.json" --k 10
 
 search-dataset-code:
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --save_file "data/output/results_code.json" --k 20
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --save_file "data/output/results_code.json" --k 10
 
-evaluate-docs:
+evaluate-docs: search-dataset-docs
 	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/results_docs.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_docs_public.json"
 
-evaluate-code:
+evaluate-code: search-dataset-code
 	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/results_code.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_code_public.json"
+
 
 install:
 # Create a symbolic link to the .venv in sgoinfre

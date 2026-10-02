@@ -38,7 +38,7 @@ def recall(results_id_map: Dict[str, MinimalSearchResults],
     for answer in ground_truth:
         result: MinimalSearchResults | None = results_id_map.get(answer.
                                                                  question_id)
-        checker.check(result, answer)
+        checker.check(result, answer.sources[0])
         if result is None:
             recalls.append(0.0)
             continue
@@ -52,6 +52,11 @@ def recall(results_id_map: Dict[str, MinimalSearchResults],
                     break
         recall_questions = finded / len(answer.sources)
         recalls.append(recall_questions)
+
+    for i in range(6):
+        question = checker.files[i]
+        chunk_file(question["source"], f"{i}_s_{question["id"]}")
+        chunk_file(question["correct"], f"{i}_ok_{question["id"]}")
     print(checker)
     return sum(recalls) / len(recalls)
 
@@ -71,6 +76,8 @@ class RecallChecker:
         self.chunking: int = 0 # file_path correcto pero otro rango de caracteres
         self.ranking: int = 0 # file_path y rango correcto pero fuera de top-5
         self.total: int = 0
+
+        self.files: List[Dict[str, MinimalSource]] = []
 
     def check(self, search_rs: MinimalSearchResults, correct_src: MinimalSource):
         self.total += 1
@@ -94,11 +101,14 @@ class RecallChecker:
             self.chunking += 1
         else:
             self.vocab += 1
+            self.files.append({"id": search_rs.question_id,
+                               "source": search_rs.retrieved_sources[0],
+                               "correct": correct_src})
 
     def __str__(self) -> str:
         return (f"ok: {self.ok}/{self.total}\n"
-                f"vocab: {self.vocab}/{self.total}\n",
-                f"ranking: {self.ranking}/{self.total}\n",
+                f"vocab: {self.vocab}/{self.total}\n"
+                f"ranking: {self.ranking}/{self.total}\n"
                 f"chunking: {self.chunking}/{self.total}\n")
 
 
@@ -107,8 +117,9 @@ def chunk_file(source: MinimalSource, file_name: str) -> None:
     with open(source.file_path, "r") as f:
         text = f.read()
 
-    with open("tests/" + file_name, "wb") as f:
-        f.write(text[source.first_character_index,
+    with open("tests/" + file_name + ".txt", "w") as f:
+        f.write(str(source) +
+                text[source.first_character_index:
                      source.last_character_index])
 # endregion
 
