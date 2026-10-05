@@ -13,8 +13,8 @@ from src.data_models import (MinimalSource,
                              RagDataset,
                              Chunk,
                              SourceFile)
-from src.indexer import Indexer, TfIdf
-from src.retriever import Retriever_old, load_savefile, Retriever
+from src.indexer import TfIdf, Bm25
+from src.retriever import Retriever
 from src.evaluation import recall, get_results_id_map, chunk_file #, truncate_dataset
 from src.chunking import make_chunks
 
@@ -86,7 +86,7 @@ class Rag:
             case "tfidf":
                 indexer = TfIdf()
             case "bm25":
-                raise FireError("BM25 not implemented")
+                indexer = Bm25()
             case _:
                 raise FireError("invalid index_mode only: TF-IDF or BM25")
 

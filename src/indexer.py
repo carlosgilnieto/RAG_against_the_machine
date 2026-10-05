@@ -104,44 +104,31 @@ class TfIdf(LexicalIndexer):
             raise ValueError("Error loading index with TF-IDF")
 
 
-class SaveFile:
-    def __init__(self,
-                 vectorizer: TfidfVectorizer,
-                 matrix: spmatrix,
-                 sources: List[MinimalSource]) -> None:
-        self.vectorizer: TfidfVectorizer = vectorizer
-        self.matrix: spmatrix = matrix
-        self.sources: List[MinimalSource] = sources
-
-
-class Indexer:
+class Bm25(LexicalIndexer):
     def __init__(self) -> None:
-        self.vectorizer: TfidfVectorizer = TfidfVectorizer(lowercase=True,
-                                                           token_pattern=r"[A-Za-z]+|\d+",
-                                                           sublinear_tf=True,
-                                                           ngram_range=(1,2),
-                                                           stop_words="english")
-        self.matrix: Optional[spmatrix] = None
+        self.retriever: Optional[bm25s.BM25] = None
+        self.token_pattern: str = r"[A-Za-z]+|\d+"
+        self.stopwords: str = "en"
 
-    def fit_transform(self, corpus: List[str]) -> Optional[spmatrix]:
-        self.matrix = self.vectorizer.fit_transform(corpus)
-        if self.matrix is None:
-            raise ValueError
-        return self.matrix
+    def fit(self, corpus: List[str]) -> None:
+        corpus_tokens = bm25s.tokenize(corpus,
+                                       token_pattern=self.token_pattern,
+                                       stopwords=self.stopwords)
+        self.retriever = bm25s.BM25()
+        self.retriever.index(corpus_tokens)
 
-    def save_data(self, sources: List[MinimalSource], output_dir: str) -> None:
-        """Guardar en memoria los datos necesarios para que
-        en proximas peticiones no tener que hacer el fit_transform"""
+    def search_batch(self, queries: List[str], k: int) -> List[List[int]]:
+        ...
 
-        if self.matrix is None:
-            raise ValueError
-        savefile = SaveFile(self.vectorizer, self.matrix, sources)
+    def save(self, directory: Path) -> None:
+        if self.retriever is None:
+            raise ValueError("Index not fitted")
 
-        with open(output_dir, 'wb') as f:
-            pickle.dump(savefile, f, pickle.HIGHEST_PROTOCOL)
+        directory.mkdir(parents=True, exist_ok=True)
+        self.retriever.save(str(directory / "bm25"))
 
-
-class Bm25:
-    def __init__(self) -> None:
-        self.veco
-        
+    @classmethod
+    def load(cls, directory: Path) -> 'Bm25':
+        index = cls()
+        index.retriever.load(str(directory / "bm25"), load_corpus=False)
+        return index
