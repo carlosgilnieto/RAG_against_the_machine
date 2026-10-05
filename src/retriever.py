@@ -50,12 +50,19 @@ def load_savefile(path: str) -> SaveFile:
 
 
 class Retriever:
-    def __init__(self, indexer: LexicalIndexer, sources: List[MinimalSource]):
-        self.indexer = indexer
-        self.sources = sources
+    def __init__(self,
+                 indexer: LexicalIndexer,
+                 sources: List[MinimalSource]) -> None:
+        self.indexer: LexicalIndexer = indexer
+        self.sources: List[MinimalSource] = sources
 
-    def search(self, query: str, k: int) -> None:
-        ...
+    def search(self,
+               query: str,
+               k: int) -> List[MinimalSource]:
+        index_results = self.indexer.search(query=query, k=k)
+        return [self.sources[i] for i in index_results]
 
-    def search_batch(self, queries: List[str], k: int) -> None:
+    def search_batch(self,
+                     queries: List[str],
+                     k: int) -> List[List[MinimalSource]]:
         ...

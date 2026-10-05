@@ -27,6 +27,11 @@ MYPY = $(PYTHON) mypy .
 MYPY_EXCLUDED = "(.venv|.mypy_cache|data|zips)"
 MYPY_FLAGS = --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
 
+# === RAG ===
+SIZE = 2000
+K = 10
+QUESTION = "What activation formats does the fused batched MoE layer return in vLLM?"
+
 all: install
 
 run:
@@ -37,7 +42,7 @@ index:
 	@$(PYTHON) $(MAIN) index --max_chunk_size $(SIZE)
 
 search:
-	@$(PYTHON) $(MAIN) search "What activation formats does the fused batched MoE layer return in vLLM?", --k 10
+	@$(PYTHON) $(MAIN) search $(QUESTION) --k $(K)
 
 search-dataset-docs:
 	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --save_file "data/output/results_docs.json" --k 10
