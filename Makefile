@@ -45,16 +45,16 @@ search:
 	@$(PYTHON) $(MAIN) search $(QUESTION) --k $(K)
 
 search-dataset-docs:
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --save_file "data/output/results_docs.json" --k 10
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --save_directory data/output/results-docs.json --k 10
 
 search-dataset-code:
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --save_file "data/output/results_code.json" --k 10
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --save_directory data/output/results-code.json --k 10
 
 evaluate-docs: search-dataset-docs
-	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/results_docs.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_docs_public.json"
+	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/results-docs.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_docs_public.json"
 
 evaluate-code: search-dataset-code
-	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/results_code.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_code_public.json"
+	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/results-code.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_code_public.json"
 
 
 install:

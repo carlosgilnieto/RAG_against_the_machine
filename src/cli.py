@@ -20,17 +20,14 @@ from src.chunking import make_chunks
 
 
 class Rag:
-    def __init__(self) -> None:
+    def __init__(self):
         self.retriever: Optional[Retriever] = None
-        self.method: str = "TF-IDF"
-        self.sources: List[MinimalSource] = []
 
     def index(self, max_chunk_size: int = 2000,
               data_dir: str = "data/raw/vllm-0.10.1",
               output_dir: str = "data/processed",
               method: str = "TFIDF") -> None:
         """Ingest data/raw/ and build the index under data/processed/"""
-        self.method = method.lower()
 
         max_chunk_size = self.to_int(max_chunk_size)
 
@@ -40,7 +37,7 @@ class Rag:
         if chunks is None:
             raise FireError("No chunks created")
 
-        self.build_index(chunks, Path(output_dir))
+        self.build_index(chunks, Path(output_dir), method.lower())
 
     # region index_utils
     def search_files(self, data_dir: str) -> List[Path]:
@@ -74,7 +71,8 @@ class Rag:
         return value
 
     def build_index(self, chunks: List[Chunk],
-                    output_dir: Path) -> None:
+                    output_dir: Path,
+                    method: str) -> None:
         """
         Despues de hacer el chunking crea:
             sources.json: Lista de los MinimalSources
@@ -84,7 +82,7 @@ class Rag:
         source_file = SourceFile(sources=[c.source for c in chunks]) # MinimalSource del chunk
         text_to_index = [c.text_to_index for c in chunks] # Contexto + raw_text
 
-        match self.method:
+        match method:
             case "tfidf":
                 indexer = TfIdf()
             case "bm25":
@@ -101,7 +99,7 @@ class Rag:
             f.write(source_file.model_dump_json(indent=4, ensure_ascii=True))
 
         with open(output_dir / "meta.json", "w", encoding="utf-8") as f:
-            json.dump({"method": self.method}, f)
+            json.dump({"method": method}, f)
 
         print(f"Succesfully build index in '{output_dir}'")
     # endregion
@@ -118,28 +116,28 @@ class Rag:
             raise FireError("Invalid question: "
                             "Question cannot be an empty string")
 
-        chunk_nb = self.load_index(Path(index_dir))
+        retriever: Retriever = self.load_index(Path(index_dir))
 
-        if k > chunk_nb:
-            raise FireError(f"Invalid --k: Max value {chunk_nb}.")
+        if k > len(retriever.sources):
+            raise FireError(f"Invalid --k: Max value {len(retriever.sources)}.")
 
 
         pending_q: UnansweredQuestion = UnansweredQuestion(question=question)
-        question_srcs = self.retriever.search(query=question, k=k)
+        question_srcs = retriever.search(query=question, k=k)
         result = MinimalSearchResults(question_id=pending_q.question_id,
                                       question=pending_q.question,
                                       retrieved_sources=question_srcs)
 
-        with open("data/output/search.json", "w") as f:
-            f.write(result.model_dump_json(indent=4, ensure_ascii=False))
-        # return result
+        # with open("data/output/search.json", "w") as f:
+        #     f.write(result.model_dump_json(indent=4, ensure_ascii=False))
+        return result
 
     def search_dataset(self,
                        dataset_path: str = ("data/datasets/"
                                             "UnansweredQuestions/"
                                             "dataset_code_public.json"),
                        k: int = 10,
-                       save_file: str = "data/output/bm25.pkl",
+                       save_directory: str = "data/output/search_results_code.json",
                        index_dir: str = "data/processed"
                        ) -> None:
         """
@@ -147,32 +145,34 @@ class Rag:
         StudentSearchResults JSON file.
         """
 
-        chunk_nb = self.load_index(index_dir)
-        if self.retriever is None:
-            raise FireError("Index was not load")
-
-        unanswer_qs: List[UnansweredQuestion] = self.read_dataset(dataset_path)
-
-        if k < 1 or k >= chunk_nb:
+        if k <= 0:
             raise FireError("Invalid --k: Expected a minimum value of 1.")
+        retriever: Retriever = self.load_index(Path(index_dir))
+        if k > len(retriever.sources):
+            raise FireError(f"Invalid --k: Max value {len(retriever.sources)}.")
+
+        queries: List[UnansweredQuestion] = self.read_dataset(dataset_path)
+        queries_txt = [query.question
+                       for query in queries]
+        batch_results = retriever.search_batch(queries=queries_txt,
+                                              k=k)
+        results = zip(queries, batch_results)
 
         search_results: List[MinimalSearchResults] = []
-
-        for unanswer_q in tqdm(unanswer_qs):
-            min_search = self.search(question=unanswer_q.question,
-                                     k=k)
-            min_search.question_id = unanswer_q.question_id
-            search_results.append(min_search)
+        for query, result in results:
+            search_results.append(
+                MinimalSearchResults(question_id=query.question_id,
+                                     question=query.question,
+                                     retrieved_sources=result)
+                )
 
         search_rs = StudentSearchResults(search_results=search_results,
                                          k=k)
-        with open(save_file, "w") as f:
+        with open(save_directory, "w") as f:
             f.write(search_rs.model_dump_json(indent=4, ensure_ascii=False))
 
-        # return search_rs
-
     def evaluate(self,
-                 student_search_results_path: str = "data/output/results.json",
+                 student_search_results_path: str = "data/output/results-code.json",
                  dataset_path: str = "data/datasets/AnsweredQuestions/dataset_code_public.json") -> None:
         """Compara el resultado sacado por nostros y lo compara con un ground-truth"""
 
@@ -205,33 +205,37 @@ class Rag:
 
     # region search_utils
 
-    def load_index(self, data_dir: Path) -> int:
+    def load_index(self, data_dir: Path) -> Retriever:
         """
-        Busca el index en el directorio, añade el indexer a la clase y
-        devuelve el tamaño de los sources
+        Devuelve el retriever
         """
         filename: str = ""
         if self.retriever is None:
             filename = "meta.json"
             with open(data_dir / filename, "r") as f:
-                self.method = json.load(f)['method']
+                method = json.load(f)['method']
 
             filename = "sources.json"
             with open(data_dir / filename, "r") as f:
-                self.sources: SourceFile = (SourceFile.
-                                            model_validate_json(f.read()))
+                source_file: SourceFile = (SourceFile.
+                                       model_validate_json(f.read()))
 
-            match self.method:
+            match method:
                 case "tfidf":
-                    self.retriever = Retriever(TfIdf.load(data_dir),
-                                               self.sources.sources)
+                    retriever: Retriever = Retriever(TfIdf.load(data_dir),
+                                                     source_file.sources)
                 case "bm25":
                     raise FireError("bm25 is not implemented")
                 case _:
                     raise FireError("Invalid method value")
-        return len(self.retriever.sources)
+            self.retriever = retriever
+            return retriever
+        return self.retriever
 
     def read_dataset(self, path: str) -> List[UnansweredQuestion]:
+        """
+        Lee el dataset_publico y coge las UnansweredQuestions
+        """
         try:
             with open(path, "r") as file:
                 data = json.load(file)
