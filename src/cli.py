@@ -12,7 +12,7 @@ from src.data_models import (MinimalSource,
                              StudentSearchResults,
                              RagDataset,
                              Chunk)
-from src.indexer import Indexer
+from src.indexer import Indexer, TfIdf
 from src.retriever import Retriever, load_savefile
 from src.evaluation import recall, get_results_id_map, chunk_file #, truncate_dataset
 from src.chunking import make_chunks
@@ -24,7 +24,8 @@ class Rag:
 
     def index(self, max_chunk_size: int = 2000,
               data_dir: str = "data/raw/vllm-0.10.1",
-              output_dir: str = "data/processed/index.pkl") -> None:
+              output_dir: str = "data/processed/index.pkl",
+              index_mode: str = "TF-IDF") -> None:
         """Ingest data/raw/ and build the index under data/processed/"""
 
         max_chunk_size = self.to_int(max_chunk_size)
@@ -35,9 +36,14 @@ class Rag:
         sources = [c.source for c in chunks]
         text_to_index = [c.text_to_index for c in chunks]
 
-        indexer: Indexer = Indexer()
-        indexer.fit_transform(text_to_index)
-        indexer.save_data(sources, output_dir)
+        match index_mode:
+            case("TF-IDF"):
+                indexer = TfIdf()
+        indexer.fit(text_to_index)
+        indexer.save(Path(output_dir))
+        # indexer: Indexer = Indexer()
+        # indexer.fit_transform(text_to_index)
+        # indexer.save_data(sources, output_dir)
 
         print("Succesfully save index "
               "in 'data/processed/index.pkl'")
@@ -78,7 +84,7 @@ class Rag:
 
     def search(self, question: str,
                k: int = 10,
-               index_dir: str = "data/processed/index.pkl"
+               index_dir: str = "data/processed"
                ) -> MinimalSearchResults:
         """Return the top-k sources for a single query"""
 
@@ -112,8 +118,8 @@ class Rag:
                                             "UnansweredQuestions/"
                                             "dataset_code_public.json"),
                        k: int = 10,
-                       save_file: str = "data/output/results.json",
-                       index_dir: str = "data/processed/index.pkl"
+                       save_file: str = "data/output/bm25.pkl",
+                       index_dir: str = "data/processed"
                        ) -> None:
         """
         Run search over a whole dataset and write a
