@@ -85,7 +85,6 @@ class TfIdf(LexicalIndexer):
         save_data = {"vectorizer": self.vectorizer,
                      "matrix": self.matrix}
 
-        directory.mkdir(parents=True, exist_ok=True)
         with open(directory / "tfidf.pkl", 'wb') as f:
             pickle.dump(save_data, f, pickle.HIGHEST_PROTOCOL)
 

@@ -50,6 +50,9 @@ class StudentSearchResultsAndAnswer(BaseModel):
     k: int
 
 
+class SourceFile(BaseModel):
+    sources: List[MinimalSource]
+
 class Chunk(BaseModel):
     text: str
     source: MinimalSource

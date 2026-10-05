@@ -11,42 +11,41 @@ from src.data_models import (MinimalSource,
                              UnansweredQuestion,
                              StudentSearchResults,
                              RagDataset,
-                             Chunk)
+                             Chunk,
+                             SourceFile)
 from src.indexer import Indexer, TfIdf
-from src.retriever import Retriever, load_savefile
+from src.retriever import Retriever_old, load_savefile
 from src.evaluation import recall, get_results_id_map, chunk_file #, truncate_dataset
 from src.chunking import make_chunks
 
 
 class Rag:
     def __init__(self) -> None:
-        self.retriever: Optional[Retriever] = None
+        self.retriever: Optional[Retriever_old] = None
+        self.index_mode: str = "TF-IDF"
 
     def index(self, max_chunk_size: int = 2000,
               data_dir: str = "data/raw/vllm-0.10.1",
-              output_dir: str = "data/processed/index.pkl",
-              index_mode: str = "TF-IDF") -> None:
+              output_dir: str = "data/processed",
+              index_mode: str = "TFIDF") -> None:
         """Ingest data/raw/ and build the index under data/processed/"""
+        self.index_mode = index_mode.lower()
+        print(self.index_mode)
 
         max_chunk_size = self.to_int(max_chunk_size)
         k_paths = self.search_files(data_dir)
         chunks: List[Chunk] = make_chunks(k_paths, max_chunk_size)
 
-        raw_text = [c.text for c in chunks]
-        sources = [c.source for c in chunks]
-        text_to_index = [c.text_to_index for c in chunks]
+        if chunks is None:
+            raise FireError("No chunks created")
+        self.build_index(chunks, Path(output_dir))
 
-        match index_mode:
-            case("TF-IDF"):
-                indexer = TfIdf()
-        indexer.fit(text_to_index)
-        indexer.save(Path(output_dir))
+        
         # indexer: Indexer = Indexer()
         # indexer.fit_transform(text_to_index)
         # indexer.save_data(sources, output_dir)
 
-        print("Succesfully save index "
-              "in 'data/processed/index.pkl'")
+        
 
     # region index_utils
     def search_files(self, data_dir: str) -> List[Path]:
@@ -80,6 +79,35 @@ class Rag:
 
         return value
 
+    def build_index(self, chunks: List[Chunk],
+                    output_dir: Path) -> None:
+        """
+        Despues de hacer el chunking crea:
+            sources.json: Lista de los MinimalSources
+            <index>.pkl: El Index dependiendo del modelo usado
+        """
+        raw_text = [c.text for c in chunks] # Texto del chunk
+        source_file = SourceFile(sources=[c.source for c in chunks]) # MinimalSource del chunk
+        text_to_index = [c.text_to_index for c in chunks] # Contexto + raw_text
+
+        match self.index_mode:
+            case "tfidf":
+                indexer = TfIdf()
+            case "bm25":
+                raise FireError("BM25 not implemented")
+            case _:
+                raise FireError("invalid index_mode only: TF-IDF or BM25")
+
+        output_dir.mkdir(parents=True, exist_ok=True)
+        with open(output_dir / "sources.json", "w", encoding="utf-8") as f:
+            f.write(source_file.model_dump_json(indent=4, ensure_ascii=True))
+
+        with open(output_dir / "meta.json", "w") as f:
+            f.write(json.dumps({"index_mode": self.index_mode}))
+        indexer.fit(text_to_index)
+        indexer.save(output_dir)
+
+        print("Succesfully build index in 'data/processed")
     # endregion
 
     def search(self, question: str,
@@ -187,7 +215,7 @@ class Rag:
     def load_index(self, data_dir: str) -> int:
         if self.retriever is None:
             try:
-                self.retriever = Retriever(load_savefile(data_dir))
+                self.retriever = Retriever_old(load_savefile(data_dir))
             except FileNotFoundError:
                 raise FireError(f"Unable to open {data_dir}: "
                                 "File or directory does not exist.")

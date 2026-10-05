@@ -5,11 +5,11 @@ from typing import List, cast
 from sklearn.metrics.pairwise import cosine_similarity
 from scipy.sparse import spmatrix
 
-from src.indexer import SaveFile
+from src.indexer import SaveFile, LexicalIndexer
 from src.data_models import MinimalSource
 
 
-class Retriever:
+class Retriever_old:
     def __init__(self, savefile: SaveFile) -> None:
         self.vectorizer = savefile.vectorizer
         self.matrix = savefile.matrix
@@ -47,3 +47,15 @@ class Retriever:
 def load_savefile(path: str) -> SaveFile:
     with open(path, 'rb') as f:
         return cast(SaveFile, pickle.load(f))
+
+
+class Retriever:
+    def __init__(self, indexer: LexicalIndexer, sources: List[MinimalSource]):
+        self.indexer = indexer
+        self.sources = sources
+
+    def search(self, query: str, k: int) -> None:
+        ...
+
+    def search_batch(self, queries: List[str], k: int) -> None:
+        ...
