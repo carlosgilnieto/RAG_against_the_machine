@@ -44,10 +44,10 @@ index:
 search:
 	@$(PYTHON) $(MAIN) search $(QUESTION) --k $(K)
 
-search-dataset-docs:
+search-dataset-docs: clean-tests
 	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --save_directory data/output/results-docs.json --k 10
 
-search-dataset-code:
+search-dataset-code: clean-tests
 	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --save_directory data/output/results-code.json --k 10
 
 evaluate-docs: search-dataset-docs
@@ -85,7 +85,7 @@ clean:
 	@echo "$(OK)Deleted python & mypy cache files$(RESET)"
 
 clean-tests:
-	@rm tests/*
+	-@rm tests/*
 	@echo "$(OK)Deleted tests files$(RESET)"
 
 clean-uv-cache:

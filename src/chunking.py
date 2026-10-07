@@ -1,12 +1,15 @@
 import ast
 import re
 
+from pathlib import Path
+
 from tqdm import tqdm
 from pathlib import Path
 from abc import ABC, abstractmethod
 from typing import List, Tuple, Optional, Generic, TypeVar
 
 from src.data_models import MinimalSource, Chunk
+from src.evaluation import chunk_file
 
 
 T = TypeVar("T")  # Tipado Generico de variable
@@ -87,13 +90,27 @@ class Chunker(ABC, Generic[T]):
 
                 childrens: Optional[List[T]] = self.get_children(unit)
                 if childrens is not None:
+
+                    header_end = self.get_first_char_index(childrens[0])
+                    header_start = self.get_first_char_index(unit)
+                    # print("HEADER", header_start, header_end)
+                    if ((header_end > header_start) and (
+                        (header_end - header_start) <= self.max_chunk_size)):
+                        builder.add_unit(header_start, header_end)
+                        self.save_chunk(builder, context)
+                        builder = ChunkBuilder(self.max_chunk_size)
+                    else:
+                        self.chunking_by_lenght(header_start, header_end, context)
+
                     label: str = self.get_context_label(unit)
                     new_context: str = context
                     if label and (not context or label != context[-1]):
                         new_context = context + [label]
                     self.chunking(childrens, new_context)
                 else:
-                    self.chunking_by_lenght(unit, context)
+                    self.chunking_by_lenght(self.get_first_char_index(unit),
+                                            self.get_last_char_index(unit),
+                                            context)
 
             else:
                 if not builder.will_fit(self.get_last_char_index(unit)):
@@ -106,9 +123,12 @@ class Chunker(ABC, Generic[T]):
         if builder.get_size() > 0:
             self.save_chunk(builder, context)
 
-    def chunking_by_lenght(self, unit: T, context: str) -> None:
-        last_index = self.get_last_char_index(unit)
-        first_index = self.get_first_char_index(unit)
+    def chunking_by_lenght(self,
+                           first_index: int,
+                           last_index: int,
+                           context: str) -> None:
+        # last_index = self.get_last_char_index(unit)
+        # first_index = self.get_first_char_index(unit)
         limit_index = first_index
 
         while (limit_index < last_index):
@@ -127,6 +147,14 @@ class Chunker(ABC, Generic[T]):
                       source=builder.to_minimal_source(self.path),
                       context=">".join(context))
         self.chunks.append(chunk)
+
+        # Check chunk for recall@k
+        if (chunk.source.file_path == "data/raw/vllm-0.10.1/vllm/attention/ops/triton_flash_attention.py"
+            and chunk.source.first_character_index <= 14000 and
+            chunk.source.last_character_index >= 11000):
+            ruta = Path("tests")
+            nb = sum(1 for i in ruta.iterdir() if i.is_file())
+            chunk_file(chunk.source,f"{nb}_{"tests"}")
         # self.chunks.append((txt, builder.to_minimal_source(self.path)))
 
     @abstractmethod
@@ -207,6 +235,14 @@ class PyChunker(Chunker[ast.stmt]):
         """
         Devuelve la posicion en el archivo del primer caracter de la unidad
         """
+        line = unit.lineno
+        col = unit.col_offset
+        decorators = getattr(unit, "decorator_list", [])
+        if decorators:
+            first = decorators[0]
+            line = first.lineno
+            col = first.col_offset -1
+        return self.start_offsets[line - 1] + col
         return self.start_offsets[unit.lineno - 1] + unit.col_offset
 
     def get_last_char_index(self, unit: ast.stmt) -> int:

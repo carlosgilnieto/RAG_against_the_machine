@@ -53,10 +53,10 @@ def recall(results_id_map: Dict[str, MinimalSearchResults],
         recall_questions = finded / len(answer.sources)
         recalls.append(recall_questions)
 
-    for i in range(6):
-        question = checker.files[i]
-        chunk_file(question["source"], f"{i}_s_{question["id"]}")
-        chunk_file(question["correct"], f"{i}_ok_{question["id"]}")
+    # for i in range(6):
+    #     question = checker.files[i]
+    #     chunk_file(question["source"], f"{i}_s_{question["id"]}")
+    #     chunk_file(question["correct"], f"{i}_ok_{question["id"]}")
     print(checker)
     return sum(recalls) / len(recalls)
 
@@ -83,11 +83,14 @@ class RecallChecker:
         self.total += 1
         first_overlap = None   # puesto del primer resultado que solapa
         same_file = False      # ¿hubo algún resultado del mismo archivo?
+        same_file_src = None
 
         for i, src in enumerate(search_rs.retrieved_sources):
             if src.file_path != correct_src.file_path:
                 continue                      # otro archivo: se ignora
             same_file = True
+            if same_file_src is None:
+                same_file_src = src
             if get_iou(src, correct_src) >= 0.05:
                 first_overlap = i
                 break                         # solo aquí se corta
@@ -98,6 +101,9 @@ class RecallChecker:
             else:
                 self.ranking += 1
         elif same_file:
+            if correct_src.file_path == "data/raw/vllm-0.10.1/vllm/attention/ops/triton_flash_attention.py":
+                chunk_file(same_file_src, f"{self.chunking}_s_{search_rs.question_id}")
+                chunk_file(correct_src, f"{self.chunking}_ok_{search_rs.question_id}")
             self.chunking += 1
         else:
             self.vocab += 1
