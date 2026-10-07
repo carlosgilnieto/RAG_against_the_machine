@@ -145,16 +145,16 @@ class Chunker(ABC, Generic[T]):
         txt: str = self.original_txt[first_index:last_index]
         chunk = Chunk(text=txt,
                       source=builder.to_minimal_source(self.path),
-                      context=">".join(context))
+                      context="> ".join(context))
         self.chunks.append(chunk)
 
         # Check chunk for recall@k
-        if (chunk.source.file_path == "data/raw/vllm-0.10.1/vllm/attention/ops/triton_flash_attention.py"
-            and chunk.source.first_character_index <= 14000 and
-            chunk.source.last_character_index >= 11000):
-            ruta = Path("tests")
-            nb = sum(1 for i in ruta.iterdir() if i.is_file())
-            chunk_file(chunk.source,f"{nb}_{"tests"}")
+        # if (chunk.source.file_path == "data/raw/vllm-0.10.1/vllm/attention/ops/triton_flash_attention.py"
+        #     and chunk.source.first_character_index <= 14000 and
+        #     chunk.source.last_character_index >= 11000):
+        #     ruta = Path("tests")
+        #     nb = sum(1 for i in ruta.iterdir() if i.is_file())
+        #     chunk_file(chunk.source,f"{nb}_{"tests"}")
         # self.chunks.append((txt, builder.to_minimal_source(self.path)))
 
     @abstractmethod
@@ -382,12 +382,12 @@ class MdChunker(Chunker[MdNode]):
         stack[-1].last_index = last_index
         child_node = stack.pop()
 
-        if child_node.childrens and child_node.body_lines:
-            body_node = MdNode(child_node.lvl,
-                               child_node.start_index,
-                               child_node.header)
-            body_node.last_index = child_node.childrens[0].start_index
-            stack[-1].add_children(body_node)
+        # if child_node.childrens and child_node.body_lines:
+        #     body_node = MdNode(child_node.lvl,
+        #                        child_node.start_index,
+        #                        child_node.header)
+        #     body_node.last_index = child_node.childrens[0].start_index
+        #     stack[-1].add_children(body_node)
 
         stack[-1].add_children(child_node)
 

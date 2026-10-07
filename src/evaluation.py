@@ -101,9 +101,9 @@ class RecallChecker:
             else:
                 self.ranking += 1
         elif same_file:
-            if correct_src.file_path == "data/raw/vllm-0.10.1/vllm/attention/ops/triton_flash_attention.py":
-                chunk_file(same_file_src, f"{self.chunking}_s_{search_rs.question_id}")
-                chunk_file(correct_src, f"{self.chunking}_ok_{search_rs.question_id}")
+            for source in search_rs.retrieved_sources:
+                chunk_file(source, f"{self.chunking}_s_{search_rs.question_id}")
+                # chunk_file(correct_src, f"{self.chunking}_ok_{search_rs.question_id}")
             self.chunking += 1
         else:
             self.vocab += 1

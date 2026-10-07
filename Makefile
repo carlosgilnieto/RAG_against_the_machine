@@ -29,6 +29,7 @@ MYPY_FLAGS = --warn-return-any --warn-unused-ignores --ignore-missing-imports --
 
 # === RAG ===
 SIZE = 2000
+METHOD = BM25
 K = 10
 QUESTION = "What activation formats does the fused batched MoE layer return in vLLM?"
 
@@ -39,7 +40,7 @@ run:
 	@$(PYTHON) $(MAIN) $(FLAGS)
 
 index:
-	@$(PYTHON) $(MAIN) index --max_chunk_size $(SIZE)
+	@$(PYTHON) $(MAIN) index --max_chunk_size $(SIZE) --method $(METHOD)
 
 search:
 	@$(PYTHON) $(MAIN) search $(QUESTION) --k $(K)

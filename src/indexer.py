@@ -12,7 +12,6 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 from src.data_models import MinimalSource
 
-
 class LexicalIndexer(ABC):
     @abstractmethod
     def fit(self, corpus: List[str]) -> None:
@@ -106,29 +105,40 @@ class TfIdf(LexicalIndexer):
 
 class Bm25(LexicalIndexer):
     def __init__(self) -> None:
-        self.retriever: Optional[bm25s.BM25] = None
+        self.bm: Optional[bm25s.BM25] = None
         self.token_pattern: str = r"[A-Za-z]+|\d+"
         self.stopwords: str = "en"
 
     def fit(self, corpus: List[str]) -> None:
+        # Tokenizar el corpus
         corpus_tokens = bm25s.tokenize(corpus,
                                        token_pattern=self.token_pattern,
                                        stopwords=self.stopwords)
-        self.retriever = bm25s.BM25()
-        self.retriever.index(corpus_tokens)
+
+        self.bm = bm25s.BM25() # Crea el modelo
+        self.bm.index(corpus_tokens) # Indexa el corpus
 
     def search_batch(self, queries: List[str], k: int) -> List[List[int]]:
-        ...
+        if queries == []:
+            raise ValueError("The questions query can't be empty")
+        if k <= 0 or self.bm is None:
+            return [[] for _ in queries]
+
+        queries_tokens = bm25s.tokenize(queries,
+                                        token_pattern=self.token_pattern,
+                                        stopwords=self.stopwords)
+        docs, _ = self.bm.retrieve(queries_tokens, k=k)
+        return docs.tolist()
 
     def save(self, directory: Path) -> None:
-        if self.retriever is None:
+        if self.bm is None:
             raise ValueError("Index not fitted")
 
         directory.mkdir(parents=True, exist_ok=True)
-        self.retriever.save(str(directory / "bm25"))
+        self.bm.save(str(directory / "bm25"))
 
     @classmethod
     def load(cls, directory: Path) -> 'Bm25':
         index = cls()
-        index.retriever.load(str(directory / "bm25"), load_corpus=False)
+        index.bm = bm25s.BM25.load(str(directory / "bm25"), load_corpus=False)
         return index

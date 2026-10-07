@@ -60,4 +60,4 @@ class Chunk(BaseModel):
 
     @property
     def text_to_index(self) -> str:
-        return ">".join(self.context) + "\n" + self.text
+        return self.context + " \n" + self.text

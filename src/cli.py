@@ -13,7 +13,7 @@ from src.data_models import (MinimalSource,
                              RagDataset,
                              Chunk,
                              SourceFile)
-from src.indexer import TfIdf, Bm25
+from src.indexer import TfIdf, Bm25, LexicalIndexer
 from src.retriever import Retriever
 from src.evaluation import recall, get_results_id_map, chunk_file #, truncate_dataset
 from src.chunking import make_chunks
@@ -41,6 +41,7 @@ class Rag:
 
     # region index_utils
     def search_files(self, data_dir: str) -> List[Path]:
+        # return ["data/raw/vllm-0.10.1/docs/features/reasoning_outputs.md"]
         print("Searching .py & .md files in data/raw")
         py_paths: List[Path] = list(Path(data_dir + "/vllm/").rglob("*.py"))
         md_paths: List[Path] = list(Path(data_dir + "/docs/").rglob("*.md"))
@@ -84,14 +85,15 @@ class Rag:
 
         match method:
             case "tfidf":
-                indexer = TfIdf()
+                indexer: LexicalIndexer = TfIdf()
             case "bm25":
-                indexer = Bm25()
+                indexer: LexicalIndexer = Bm25()
             case _:
                 raise FireError("invalid index_mode only: TF-IDF or BM25")
 
         output_dir.mkdir(parents=True, exist_ok=True)
 
+        # print(text_to_index)
         indexer.fit(text_to_index)
         indexer.save(output_dir)
 
@@ -225,7 +227,8 @@ class Rag:
                     retriever: Retriever = Retriever(TfIdf.load(data_dir),
                                                      source_file.sources)
                 case "bm25":
-                    raise FireError("bm25 is not implemented")
+                    retriever: Retriever = Retriever(Bm25.load(data_dir),
+                                                     source_file.sources)
                 case _:
                     raise FireError("Invalid method value")
             self.retriever = retriever
