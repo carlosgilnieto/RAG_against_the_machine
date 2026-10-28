@@ -30,7 +30,7 @@ MYPY_FLAGS = --warn-return-any --warn-unused-ignores --ignore-missing-imports --
 # === RAG ===
 SIZE = 2000
 METHOD = BM25
-K = 10
+K = 5
 QUESTION = "What activation formats does the fused batched MoE layer return in vLLM?"
 
 all: install

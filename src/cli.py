@@ -7,22 +7,25 @@ from typing import List, Dict, Optional
 from scipy.sparse import spmatrix
 
 from src.data_models import (MinimalSource,
+                             MinimalAnswer,
                              MinimalSearchResults,
                              UnansweredQuestion,
                              StudentSearchResults,
                              RagDataset,
                              Chunk,
                              SourceFile)
+from src.chunking import make_chunks
 from src.indexer import TfIdf, Bm25, LexicalIndexer
 from src.retriever import Retriever
 from src.evaluation import recall, get_results_id_map, chunk_file #, truncate_dataset
-from src.chunking import make_chunks
+from src.generator import Generator
 
 
 class Rag:
     def __init__(self):
         self.retriever: Optional[Retriever] = None
 
+    # region index
     def index(self, max_chunk_size: int = 2000,
               data_dir: str = "data/raw/vllm-0.10.1",
               output_dir: str = "data/processed",
@@ -105,8 +108,11 @@ class Rag:
 
         print(f"Succesfully build index in '{output_dir}'")
     # endregion
+    # endregion
 
-    def search(self, question: str,
+    # region search
+    def search(self,
+               question: str,
                k: int = 10,
                index_dir: str = "data/processed"
                ) -> MinimalSearchResults:
@@ -134,79 +140,7 @@ class Rag:
         #     f.write(result.model_dump_json(indent=4, ensure_ascii=False))
         return result
 
-    def search_dataset(self,
-                       dataset_path: str = ("data/datasets/"
-                                            "UnansweredQuestions/"
-                                            "dataset_code_public.json"),
-                       k: int = 10,
-                       save_directory: str = "data/output/search_results_code.json",
-                       index_dir: str = "data/processed"
-                       ) -> None:
-        """
-        Run search over a whole dataset and write a
-        StudentSearchResults JSON file.
-        """
-
-        if k <= 0:
-            raise FireError("Invalid --k: Expected a minimum value of 1.")
-        retriever: Retriever = self.load_index(Path(index_dir))
-        if k > len(retriever.sources):
-            raise FireError(f"Invalid --k: Max value {len(retriever.sources)}.")
-
-        queries: List[UnansweredQuestion] = self.read_dataset(dataset_path)
-        queries_txt = [query.question
-                       for query in queries]
-        batch_results = retriever.search_batch(queries=queries_txt,
-                                              k=k)
-        results = zip(queries, batch_results)
-
-        search_results: List[MinimalSearchResults] = []
-        for query, result in results:
-            search_results.append(
-                MinimalSearchResults(question_id=query.question_id,
-                                     question=query.question,
-                                     retrieved_sources=result)
-                )
-
-        search_rs = StudentSearchResults(search_results=search_results,
-                                         k=k)
-        with open(save_directory, "w") as f:
-            f.write(search_rs.model_dump_json(indent=4, ensure_ascii=False))
-
-    def evaluate(self,
-                 student_search_results_path: str = "data/output/results-code.json",
-                 dataset_path: str = "data/datasets/AnsweredQuestions/dataset_code_public.json") -> None:
-        """Compara el resultado sacado por nostros y lo compara con un ground-truth"""
-
-        ks = [5]
-
-        with open(dataset_path, "r") as f:
-            data = json.load(f)
-        rag_dataset = RagDataset.model_validate(data)
-
-        # Test to force a k value 0 or 1.
-        # copy_rag_dataset = RagDataset.model_validate(data)
-        # testing = StudentSearchResults(search_results=truncate_dataset(copy_rag_dataset.rag_questions),
-        #                                k=1)
-        # results_id_map: Dict[str,
-        #                      MinimalSearchResults
-        #                      ] = get_results_id_map(testing)
-
-        with open(student_search_results_path, "r") as f:
-            search_rs: StudentSearchResults = (StudentSearchResults.
-                                               model_validate(json.load(f)))
-
-        results_id_map: Dict[
-                            str,
-                            MinimalSearchResults
-                            ] = get_results_id_map(search_rs)
-
-        for k in ks:
-            print(f"Recall@{k}:", recall(results_id_map, rag_dataset.rag_questions, k))
-
-
     # region search_utils
-
     def load_index(self, data_dir: Path) -> Retriever:
         """
         Devuelve el retriever
@@ -258,3 +192,90 @@ class Rag:
             raise ValueError(f"Invalid JSON in {path}: {e}")
 
     # endregion
+    # endregion
+
+    # region search_dataset
+    def search_dataset(self,
+                       dataset_path: str = ("data/datasets/"
+                                            "UnansweredQuestions/"
+                                            "dataset_code_public.json"),
+                       k: int = 10,
+                       save_directory: str = "data/output/search_results_code.json",
+                       index_dir: str = "data/processed"
+                       ) -> None:
+        """
+        Run search over a whole dataset and write a
+        StudentSearchResults JSON file.
+        """
+
+        if k <= 0:
+            raise FireError("Invalid --k: Expected a minimum value of 1.")
+        retriever: Retriever = self.load_index(Path(index_dir))
+        if k > len(retriever.sources):
+            raise FireError(f"Invalid --k: Max value {len(retriever.sources)}.")
+
+        queries: List[UnansweredQuestion] = self.read_dataset(dataset_path)
+        queries_txt = [query.question
+                       for query in queries]
+        batch_results = retriever.search_batch(queries=queries_txt,
+                                              k=k)
+        results = zip(queries, batch_results)
+
+        search_results: List[MinimalSearchResults] = []
+        for query, result in results:
+            search_results.append(
+                MinimalSearchResults(question_id=query.question_id,
+                                     question=query.question,
+                                     retrieved_sources=result)
+                )
+
+        search_rs = StudentSearchResults(search_results=search_results,
+                                         k=k)
+        with open(save_directory, "w") as f:
+            f.write(search_rs.model_dump_json(indent=4, ensure_ascii=False))
+    # endregion
+
+    # region evaluate
+    def evaluate(self,
+                 student_search_results_path: str = "data/output/results-code.json",
+                 dataset_path: str = "data/datasets/AnsweredQuestions/dataset_code_public.json") -> None:
+        """Compara el resultado sacado por nostros y lo compara con un ground-truth"""
+
+        ks = [5]
+
+        with open(dataset_path, "r") as f:
+            data = json.load(f)
+        rag_dataset = RagDataset.model_validate(data)
+
+        with open(student_search_results_path, "r") as f:
+            search_rs: StudentSearchResults = (StudentSearchResults.
+                                               model_validate(json.load(f)))
+
+        results_id_map: Dict[
+                            str,
+                            MinimalSearchResults
+                            ] = get_results_id_map(search_rs)
+
+        for k in ks:
+            print(f"Recall@{k}:", recall(results_id_map, rag_dataset.rag_questions, k))
+    # endregion
+
+    # region answer
+    def answer(self,
+               question: str,
+               k: int = 5,
+               index_dir: str = "data/processed",
+               results_dir: str = "data/output") -> MinimalAnswer:
+
+        if k <= 0:
+            raise FireError("Invalid --k: Expected a minimum value of 1.")
+        if question.strip() == "":
+            raise FireError("Invalid question: "
+                            "Question cannot be an empty string")
+        result = self.search(question, k, index_dir)
+        answer_result = Generator().generate_answer(result)
+
+        with open("data/output/answer.json", "w") as f:
+            f.write(answer_result.model_dump_json(indent=4, ensure_ascii=False))
+
+        # return answer_result
