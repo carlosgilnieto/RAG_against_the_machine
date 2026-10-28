@@ -11,11 +11,13 @@ from src.data_models import (MinimalSearchResults,
 
 class Generator():
     def __init__(self,
-                 model_name: str = "Qwen/Qwen3-0.6B") -> None:
+                 model_name: str = "Qwen/Qwen3-0.6B",
+                 size: int = 5) -> None:
         self.model_name: str = model_name
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
         self.model = AutoModelForCausalLM.from_pretrained(model_name,
                                                           dtype=torch.float32)
+        self.size: int = size
 
     def generate_answer(
             self,
@@ -25,12 +27,11 @@ class Generator():
         question = question_result.question
         retrieved_sources = question_result.retrieved_sources
 
-        context: str = self.get_text_from_src(retrieved_sources[:3])
+        context: str = self.get_text_from_src(retrieved_sources[:self.size])
 
         prompt = self.build_prompt(question, context)
 
         model_inputs = self.tokenizer([prompt], return_tensors="pt").to(self.model.device)
-        print("prompt_len:", len(model_inputs.input_ids[0]))
         # conduct text completion
 
         start = time.time()
@@ -44,9 +45,10 @@ class Generator():
 
         content = self.tokenizer.decode(output_ids, skip_special_tokens=True).strip("\n")
 
+        # print("prompt_len:", len(model_inputs.input_ids[0]))
         # print("thinking content:", thinking_content)
-        print("content:", content)
-        print("time:", f"{(end - start):.2f}s", "| token/s:", f"{(len(output_ids) / (end - start)):.2f}")
+        # print("content:", content)
+        # print("time:", f"{(end - start):.2f}s", "| token/s:", f"{(len(output_ids) / (end - start)):.2f}")
 
         return MinimalAnswer(question_id=question_id,
                              question=question,

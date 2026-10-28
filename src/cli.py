@@ -11,13 +11,14 @@ from src.data_models import (MinimalSource,
                              MinimalSearchResults,
                              UnansweredQuestion,
                              StudentSearchResults,
+                             StudentSearchResultsAndAnswer,
                              RagDataset,
                              Chunk,
                              SourceFile)
 from src.chunking import make_chunks
 from src.indexer import TfIdf, Bm25, LexicalIndexer
 from src.retriever import Retriever
-from src.evaluation import recall, get_results_id_map, chunk_file #, truncate_dataset
+from src.evaluation import recall, get_results_id_map
 from src.generator import Generator
 
 
@@ -273,9 +274,32 @@ class Rag:
             raise FireError("Invalid question: "
                             "Question cannot be an empty string")
         result = self.search(question, k, index_dir)
-        answer_result = Generator().generate_answer(result)
+        answer_result = Generator(size=3).generate_answer(result)
 
-        with open("data/output/answer.json", "w") as f:
-            f.write(answer_result.model_dump_json(indent=4, ensure_ascii=False))
+        # with open("data/output/answer.json", "w") as f:
+        #     f.write(answer_result.model_dump_json(indent=4, ensure_ascii=False))
 
-        # return answer_result
+        return answer_result
+    # endregion
+
+    # region answer_dataset
+    def answer_dataset(self,
+                       student_search_results_path: str,
+                       save_directory: str = "data/output/search_results_and_answer") -> StudentSearchResultsAndAnswer:
+        with open(student_search_results_path, encoding="utf-8") as f:
+            results = json.load(f)
+        student_results = StudentSearchResults.model_validate(results)
+
+        generator = Generator(size=3)
+        search_results: List[MinimalAnswer] = []
+
+        for query in tqdm(student_results.search_results):
+            search_results.append(generator.generate_answer(query))
+
+        student_answers = StudentSearchResultsAndAnswer(search_results=search_results,
+                                                        k=student_results.k)
+        with open(save_directory + "/" + Path(student_search_results_path).name, "w") as f:
+            f.write(student_answers.model_dump_json(indent=4, ensure_ascii=False))
+
+        # return student_answers
+    # endregion
