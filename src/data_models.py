@@ -53,6 +53,7 @@ class StudentSearchResultsAndAnswer(BaseModel):
 class SourceFile(BaseModel):
     sources: List[MinimalSource]
 
+
 class Chunk(BaseModel):
     text: str
     source: MinimalSource
