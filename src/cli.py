@@ -1,13 +1,13 @@
 import json
-from fire.core import FireError, FireExit
+
+from fire.core import FireError
+from pydantic import ValidationError
 
 from tqdm import tqdm
 from pathlib import Path
-from typing import List, Dict, Tuple, Optional
-from scipy.sparse import spmatrix
+from typing import List, Dict, Optional
 
-from src.data_models import (MinimalSource,
-                             MinimalAnswer,
+from src.data_models import (MinimalAnswer,
                              MinimalSearchResults,
                              UnansweredQuestion,
                              StudentSearchResults,
@@ -15,6 +15,9 @@ from src.data_models import (MinimalSource,
                              RagDataset,
                              Chunk,
                              SourceFile)
+
+from src.cli_io import (_search_files,
+                        _to_int)
 from src.chunking import make_chunks
 from src.indexer import TfIdf, Bm25, LexicalIndexer
 from src.retriever import Retriever
@@ -27,6 +30,7 @@ RESULTS_DIR = "data/output"
 
 DATASET_PATH = "data/datasets/UnansweredQuestions/dataset_code_public.json"
 SEARCH_RESULTS_DIR = "data/output/search_results/UnansweredQuestions"
+ANSWER_RESULTS_DIR = "data/output/search_results_and_answer"
 
 
 class Rag:
@@ -39,61 +43,20 @@ class Rag:
               output_dir: str = INDEX_DIR,
               method: str = "BM25") -> None:
         """Ingest data/raw/ and build the index under data/processed/"""
+        try:
+            max_chunk_size = _to_int(max_chunk_size,
+                                     "max_chunk_size",
+                                     (0, 2000))
+            corpus_paths = _search_files(data_dir)
+        except (FileNotFoundError, ValueError) as e:
+            raise FireError(e)
 
-        max_chunk_size = self._to_int(max_chunk_size,
-                                      "max_chunk_size",
-                                      (0, 2000))
-
-        corpus_paths = self._search_files(data_dir)
         chunks: List[Chunk] = make_chunks(corpus_paths, max_chunk_size)
 
         if chunks is None:
             raise FireError("No chunks created")
 
         self._build_index(chunks, Path(output_dir), method.lower())
-
-    # region index_utils
-    def _search_files(self, data_dir: str) -> List[Path]:
-        # return ["data/raw/vllm-0.10.1/docs/features/reasoning_outputs.md"]
-        print("Searching .py & .md files in data/raw...")
-        py_paths: List[Path] = list(Path(data_dir + "/vllm/").rglob("*.py"))
-        md_paths: List[Path] = (list(Path(data_dir).rglob("*.md"))
-                                + list(Path(data_dir).glob("*.md")))
-
-        paths: List[Path] = py_paths + md_paths
-        print(f"Find {len(paths)} files")
-
-        if len(paths) == 0:
-            raise FireError("No files found: Unable to locate "
-                            ".py or .md files in data/raw.")
-        return paths
-
-    def _to_int(self,
-                value: int,
-                param_name: str,
-                limit: Optional[Tuple[int, int]] = None) -> int:
-
-        if value is True:
-            raise FireError(f"Invalid --{param_name}:\n"
-                            "Value cannot be empty. "
-                            "Must be an integer from "
-                            f"{limit[0] + 1} and {limit[1]}.")
-        try:
-            value = int(value)
-        except ValueError:
-            raise FireError(f"Invalid --{param_name}: Expected "
-                            "a valid integer")
-
-        if value <= 0:
-            raise FireError(f"Invalid --{param_name} value: "
-                            "Must be between a positive int")
-
-        if limit and (value <= limit[0] or value > limit[1]):
-            raise FireError(f"Invalid --{param_name} value: "
-                            "Must be between "
-                            f"{limit[0] + 1} and {limit[1]}.")
-
-        return value
 
     def _build_index(self, chunks: List[Chunk],
                      output_dir: Path,
@@ -130,7 +93,6 @@ class Rag:
 
         print(f"Succesfully build index in '{output_dir}'")
     # endregion
-    # endregion
 
     # region search
     def search(self,
@@ -140,7 +102,10 @@ class Rag:
                ) -> MinimalSearchResults:
         """Return the top-k sources for a single query"""
 
-        k = self._to_int(k, "--k")
+        try:
+            k = _to_int(k, "k")
+        except ValueError as e:
+            raise FireError(e)
 
         if question.strip() == "":
             raise FireError("Invalid <question>: "
@@ -149,8 +114,8 @@ class Rag:
         retriever: Retriever = self._load_index(Path(index_dir))
 
         if k > len(retriever.sources):
-            raise FireError(f"Invalid --k: Max value {len(retriever.sources)}.")
-
+            raise FireError("Invalid --k: Max value"
+                            f" {len(retriever.sources)}.")
 
         pending_q: UnansweredQuestion = UnansweredQuestion(question=question)
         question_srcs = retriever.search(query=question, k=k)
@@ -162,62 +127,51 @@ class Rag:
         #     f.write(result.model_dump_json(indent=4, ensure_ascii=False))
         return result
 
-    # region search_utils
     def _load_index(self, data_dir: Path) -> Retriever:
         """
         Devuelve el retriever
         """
         filename: str = ""
         if self.retriever is None:
-            filename = "meta.json"
-            with open(data_dir / filename, "r") as f:
-                method = json.load(f)['method']
+            try:
+                filename = "meta.json"
+                with open(data_dir / filename, "r") as f:
+                    method = json.load(f)['method']
 
-            filename = "sources.json"
-            with open(data_dir / filename, "r") as f:
-                source_file: SourceFile = (SourceFile.
-                                           model_validate_json(f.read()))
+                filename = "sources.json"
+                with open(data_dir / filename, "r") as f:
+                    source_file: SourceFile = (SourceFile.
+                                               model_validate_json(f.read()))
 
-            match method:
-                case "tfidf":
-                    retriever: Retriever = Retriever(TfIdf.load(data_dir),
-                                                     source_file.sources)
-                case "bm25":
-                    retriever: Retriever = Retriever(Bm25.load(data_dir),
-                                                     source_file.sources)
-                case _:
-                    raise FireError("Invalid method value")
+                match method:
+                    case "tfidf":
+                        retriever: Retriever = Retriever(TfIdf.load(data_dir),
+                                                         source_file.sources)
+                    case "bm25":
+                        retriever: Retriever = Retriever(Bm25.load(data_dir),
+                                                         source_file.sources)
+                    case _:
+                        raise FireError("Invalid method value")
+            except ValidationError:
+                raise FireError(f"{data_dir / filename} is not a valid "
+                                "source.json, pls rebuild the index.")
+            except ValueError as e:
+                raise FireError(e)
+            except FileNotFoundError:
+                raise FireError(f"Input file not found {data_dir / filename}")
+            except PermissionError:
+                raise FireError("Permission denied reading: "
+                                f"{data_dir / filename}")
+            except json.JSONDecodeError as e:
+                raise FireError(f"Invalid JSON in {data_dir}: {e}")
+            except IsADirectoryError:
+                raise FireError(f"{data_dir} is a directory "
+                                "not a path to a valid .json .")
+
             self.retriever = retriever
             return retriever
         return self.retriever
 
-    def _read_dataset(self, path: str) -> List[UnansweredQuestion]:
-        """
-        Lee el dataset_publico y coge las UnansweredQuestions
-        """
-        try:
-            with open(path, "r") as file:
-                data = json.load(file)
-                if data.get("rag_questions", None) is None:
-                    raise ValueError("Invalid JSON format: "
-                                     "Expected a single root element named "
-                                     "'rag_questions'.")
-
-            return [UnansweredQuestion(**q)
-                    for q in tqdm(data["rag_questions"],
-                                  desc="Reading dataset")]
-
-        except FileNotFoundError:
-            raise ValueError(f"Input file not found {path}")
-        except PermissionError:
-            raise ValueError(f"Permission denied reading: {path}")
-        except json.JSONDecodeError as e:
-            raise ValueError(f"Invalid JSON in {path}: {e}")
-        except IsADirectoryError:
-            raise ValueError(f"{path} is a directory "
-                             "not a path to a valid .json .")
-
-    # endregion
     # endregion
 
     # region search_dataset
@@ -231,18 +185,18 @@ class Rag:
         Run search over a whole dataset and write a
         StudentSearchResults JSON file.
         """
-        k = self._to_int(k, "k")
+        try:
+            k = _to_int(k, "k")
+        except ValueError as e:
+            raise FireError(e)
 
         retriever: Retriever = self._load_index(Path(index_dir))
         if k > len(retriever.sources):
             raise FireError("Invalid --k: "
                             f"Max value {len(retriever.sources)}.")
 
-        try:
-            queries: List[UnansweredQuestion] = (self.
-                                                 _read_dataset(dataset_path))
-        except ValueError as e:
-            raise FireError(e.args[0])
+        queries: List[UnansweredQuestion] = (self.
+                                             _read_dataset(dataset_path))
 
         queries_txt = [query.question
                        for query in queries]
@@ -260,12 +214,41 @@ class Rag:
 
         search_rs = StudentSearchResults(search_results=search_results,
                                          k=k)
-        Path.mkdir(Path(save_directory), parents=True, exist_ok=True)
 
+        Path.mkdir(Path(save_directory), parents=True, exist_ok=True)
         with open(Path(save_directory
                        + "/"
                        + Path(dataset_path).name), "w") as f:
             f.write(search_rs.model_dump_json(indent=4, ensure_ascii=False))
+
+        print("Saved student_search_results to",
+              (save_directory + "/" + Path(dataset_path).name))
+
+    def _read_dataset(self, path: str) -> List[UnansweredQuestion]:
+        """
+        Lee el dataset_publico y coge las UnansweredQuestions
+        """
+        try:
+            with open(path, "r") as file:
+                data = json.load(file)
+                if data.get("rag_questions", None) is None:
+                    raise FireError("Invalid JSON format: "
+                                    "Expected a single root element named "
+                                    "'rag_questions'.")
+
+            return [UnansweredQuestion(**q)
+                    for q in tqdm(data["rag_questions"],
+                                  desc="Reading dataset")]
+
+        except FileNotFoundError:
+            raise FireError(f"Input file not found {path}")
+        except PermissionError:
+            raise FireError(f"Permission denied reading: {path}")
+        except json.JSONDecodeError as e:
+            raise FireError(f"Invalid JSON in {path}: {e}")
+        except IsADirectoryError:
+            raise FireError(f"{path} is a directory "
+                             "not a path to a valid .json .")
 
     # endregion
 
@@ -277,7 +260,7 @@ class Rag:
 
         ks = [5]
 
-        with open(dataset_path, "r") as f:
+        with open(str(dataset_path), "r") as f:
             data = json.load(f)
         rag_dataset = RagDataset.model_validate(data)
 
@@ -285,13 +268,21 @@ class Rag:
             search_rs: StudentSearchResults = (StudentSearchResults.
                                                model_validate(json.load(f)))
 
+        with open(str(dataset_path), "r") as f:
+            try:
+                StudentSearchResults.model_validate(json.load(f))
+            except ValidationError:
+                raise FireError(f"{dataset_path} "
+                                "is not a valid ground-truth dataset.")
+
         results_id_map: Dict[
                             str,
                             MinimalSearchResults
                             ] = get_results_id_map(search_rs)
 
         for k in ks:
-            print(f"Recall@{k}:", recall(results_id_map, rag_dataset.rag_questions, k))
+            print(f"Recall@{k}:", recall(results_id_map,
+                                         rag_dataset.rag_questions, k))
     # endregion
 
     # region answer
@@ -315,12 +306,24 @@ class Rag:
     # endregion
 
     # region answer_dataset
-    def answer_dataset(self,
-                       student_search_results_path: str,
-                       save_directory: str = "data/output/search_results_and_answer") -> StudentSearchResultsAndAnswer:
-        with open(student_search_results_path, encoding="utf-8") as f:
+    def answer_dataset(
+        self,
+        student_search_results_path: str,
+        save_directory: str = ANSWER_RESULTS_DIR
+            ) -> StudentSearchResultsAndAnswer:
+
+        if not Path(str(student_search_results_path)).is_file():
+            raise FireError("--student_search_results_path <Path> "
+                            "need to be a valid .json file path")
+
+        print("Reading student_search_results...")
+        with open(str(student_search_results_path), encoding="utf-8") as f:
             results = json.load(f)
-        student_results = StudentSearchResults.model_validate(results)
+        try:
+            student_results = StudentSearchResults.model_validate(results)
+        except ValidationError:
+            raise FireError(f"{student_search_results_path} "
+                            "is not a valid student_search_results.json")
 
         generator = Generator(size=3)
         search_results: List[MinimalAnswer] = []
@@ -328,10 +331,16 @@ class Rag:
         for query in tqdm(student_results.search_results):
             search_results.append(generator.generate_answer(query))
 
-        student_answers = StudentSearchResultsAndAnswer(search_results=search_results,
-                                                        k=student_results.k)
-        with open(save_directory + "/" + Path(student_search_results_path).name, "w") as f:
-            f.write(student_answers.model_dump_json(indent=4, ensure_ascii=False))
+        student_answers = StudentSearchResultsAndAnswer(
+            search_results=search_results,
+            k=student_results.k)
+
+        Path.mkdir(save_directory, exist_ok=True)
+        with open(save_directory +
+                  "/" +
+                  Path(student_search_results_path).name, "w") as f:
+            f.write(student_answers.model_dump_json(indent=4,
+                                                    ensure_ascii=False))
 
         # return student_answers
     # endregion

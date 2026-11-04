@@ -10,7 +10,6 @@ from scipy.sparse import spmatrix
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-from src.data_models import MinimalSource
 
 class LexicalIndexer(ABC):
     @abstractmethod
@@ -42,7 +41,7 @@ class TfIdf(LexicalIndexer):
             lowercase=True,
             token_pattern=r"[A-Za-z]+|\d+",
             sublinear_tf=True,
-            ngram_range=(1,2),
+            ngram_range=(1, 2),
             stop_words="english")
 
         self.matrix: Optional[spmatrix] = None
@@ -59,21 +58,13 @@ class TfIdf(LexicalIndexer):
             return [[] for _ in queries]
 
         k = min(k, self.matrix.shape[0])
-        # Devuelve la similitud de la frase con el indice de chunks,
-        # cual se acerque mas a 1 más similitud tiene
         question_vectors = self.vectorizer.transform(queries)
         similaritys = cosine_similarity(question_vectors, self.matrix)
 
         results_vectors: List[List[int]] = []
         for simi in similaritys:
-            # Devuelve los indices de las top_k puntuaciones más altas
             top_idx = np.argpartition(simi, -k)[-k:]
-            # print(question[top_idx])
-            # print(np.argpartition(question, -top_k)[-top_k:])
-
-            # Orden relativo en top_k
             order = np.argsort(simi[top_idx])[::-1]
-            # Lista de indices de chunks ordenados >
             results_vectors.append(top_idx[order].tolist())
         return results_vectors
 
@@ -84,6 +75,7 @@ class TfIdf(LexicalIndexer):
         save_data = {"vectorizer": self.vectorizer,
                      "matrix": self.matrix}
 
+        directory.mkdir(parents=True, exist_ok=True)
         with open(directory / "tfidf.pkl", 'wb') as f:
             pickle.dump(save_data, f, pickle.HIGHEST_PROTOCOL)
 
@@ -115,8 +107,8 @@ class Bm25(LexicalIndexer):
                                        token_pattern=self.token_pattern,
                                        stopwords=self.stopwords)
 
-        self.bm = bm25s.BM25() # Crea el modelo
-        self.bm.index(corpus_tokens) # Indexa el corpus
+        self.bm = bm25s.BM25()
+        self.bm.index(corpus_tokens)
 
     def search_batch(self, queries: List[str], k: int) -> List[List[int]]:
         if queries == []:
@@ -139,6 +131,10 @@ class Bm25(LexicalIndexer):
 
     @classmethod
     def load(cls, directory: Path) -> 'Bm25':
+        directory = Path(str(directory / "bm25"))
+        if not directory.exists():
+            raise ValueError(f"{directory} don't exist, "
+                             "pls rebuild the index")
         index = cls()
-        index.bm = bm25s.BM25.load(str(directory / "bm25"), load_corpus=False)
+        index.bm = bm25s.BM25.load(str(directory), load_corpus=False)
         return index
