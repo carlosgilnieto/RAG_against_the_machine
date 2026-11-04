@@ -155,18 +155,19 @@ class Rag:
             except ValidationError:
                 raise FireError(f"{data_dir / filename} is not a valid "
                                 "source.json, pls rebuild the index.")
-            except ValueError as e:
-                raise FireError(e)
             except FileNotFoundError:
                 raise FireError(f"Input file not found {data_dir / filename}")
             except PermissionError:
                 raise FireError("Permission denied reading: "
                                 f"{data_dir / filename}")
             except json.JSONDecodeError as e:
-                raise FireError(f"Invalid JSON in {data_dir}: {e}")
+                raise FireError(f"Invalid JSON in {data_dir / filename}: {e}, "
+                                "pls rebuild the index.")
             except IsADirectoryError:
                 raise FireError(f"{data_dir} is a directory "
                                 "not a path to a valid .json .")
+            except ValueError as e:
+                raise FireError(e)
 
             self.retriever = retriever
             return retriever
@@ -254,26 +255,36 @@ class Rag:
 
     # region evaluate
     def evaluate(self,
-                 student_search_results_path: str = SEARCH_RESULTS_DIR,
+                 student_search_results_path: str,
                  dataset_path: str = DATASET_PATH) -> None:
         """Compara el resultado sacado por nostros y lo compara con un ground-truth"""
 
-        ks = [5]
+        ks = [1, 3, 5, 10]
 
-        with open(str(dataset_path), "r") as f:
-            data = json.load(f)
-        rag_dataset = RagDataset.model_validate(data)
-
-        with open(student_search_results_path, "r") as f:
-            search_rs: StudentSearchResults = (StudentSearchResults.
-                                               model_validate(json.load(f)))
-
-        with open(str(dataset_path), "r") as f:
+        try:
+            path: str = str(dataset_path)
+            with open(str(dataset_path), "r") as f:
+                data = json.load(f)
             try:
-                StudentSearchResults.model_validate(json.load(f))
+                rag_dataset = RagDataset.model_validate(data)
             except ValidationError:
                 raise FireError(f"{dataset_path} "
                                 "is not a valid ground-truth dataset.")
+
+            path = str(student_search_results_path)
+            with open(student_search_results_path, "r") as f:
+                search_rs: StudentSearchResults = (StudentSearchResults.
+                                                   model_validate(json.load(f)))
+
+        except FileNotFoundError:
+            raise FireError(f"Input file not found {path}")
+        except PermissionError:
+            raise FireError(f"Permission denied reading: {path}")
+        except json.JSONDecodeError as e:
+            raise FireError(f"Invalid JSON in {path}: {e}")
+        except IsADirectoryError:
+            raise FireError(f"{path} is a directory "
+                            "not a path to a valid .json .")
 
         results_id_map: Dict[
                             str,

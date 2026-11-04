@@ -45,17 +45,17 @@ index:
 search:
 	@$(PYTHON) $(MAIN) search $(QUESTION) --k $(K)
 
-search-dataset-docs: clean-tests
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --save_directory data/output/results-docs.json --k 10
+search-dataset-docs: #clean-tests
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --k 10
 
-search-dataset-code: clean-tests
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --save_directory data/output/results-code.json --k 10
+search-dataset-code: #clean-tests
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --k 10
 
 evaluate-docs: search-dataset-docs
-	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/results-docs.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_docs_public.json"
+	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/search_results/UnansweredQuestions/dataset_docs_public.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_docs_public.json"
 
 evaluate-code: search-dataset-code
-	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/results-code.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_code_public.json"
+	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/search_results/UnansweredQuestions/dataset_code_public.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_code_public.json"
 
 
 install:
@@ -85,9 +85,9 @@ clean:
 	@find . -type d -name "__pycache__" | xargs rm -rf
 	@echo "$(OK)Deleted python & mypy cache files$(RESET)"
 
-clean-tests:
-	-@rm tests/*
-	@echo "$(OK)Deleted tests files$(RESET)"
+# clean-tests:
+# 	-@rm tests/*
+# 	@echo "$(OK)Deleted tests files$(RESET)"
 
 clean-uv-cache:
 	@echo "$(WARNING)Deleting uv cache$(RESET)"

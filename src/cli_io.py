@@ -9,7 +9,7 @@ def _search_files(data_dir: str) -> List[Path]:
     # return ["data/raw/vllm-0.10.1/docs/features/reasoning_outputs.md"]
     print("Searching .py & .md files in data/raw...")
     py_paths: List[Path] = list(Path(data_dir + "/vllm/").rglob("*.py"))
-    md_paths: List[Path] = (list(Path(data_dir).rglob("*.md"))
+    md_paths: List[Path] = (list(Path(data_dir + "/docs/").rglob("*.md"))
                             + list(Path(data_dir).glob("*.md")))
 
     paths: List[Path] = py_paths + md_paths
