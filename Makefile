@@ -35,9 +35,7 @@ QUESTION = "What activation formats does the fused batched MoE layer return in v
 
 all: install
 
-run:
-	clear
-	@$(PYTHON) $(MAIN) $(FLAGS)
+run: index search_dataset evaluate
 
 index:
 	@$(PYTHON) $(MAIN) index --max_chunk_size $(SIZE) --method $(METHOD)

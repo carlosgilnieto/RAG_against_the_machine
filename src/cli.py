@@ -210,7 +210,7 @@ def _validate_int(value: object, name: str,
     """Valida que sea un int"""
     if isinstance(value, bool) or not isinstance(value, int):
         raise RagError(f"--{name} must be an integer")
-    if value <= min_value:
+    if value < min_value:
         raise RagError(f"--{name} must be >= {min_value}")
     if max_value is not None and value > max_value:
         raise RagError(f"--{name} must be <= {max_value}")
