@@ -10,6 +10,8 @@ from scipy.sparse import spmatrix
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+from src.errors import RagError
+
 
 class LexicalIndexer(ABC):
     @abstractmethod
@@ -53,7 +55,7 @@ class TfIdf(LexicalIndexer):
         """Trabaja una lista de preguntas"""
 
         if queries == []:
-            raise ValueError("The questions query can't be empty")
+            raise RagError("The questions query can't be empty")
         if k <= 0 or self.matrix is None:
             return [[] for _ in queries]
 
@@ -70,7 +72,7 @@ class TfIdf(LexicalIndexer):
 
     def save(self, directory: Path) -> None:
         if self.matrix is None:
-            raise ValueError("No Matrix")
+            raise RagError("No Matrix")
 
         save_data = {"vectorizer": self.vectorizer,
                      "matrix": self.matrix}
@@ -89,10 +91,10 @@ class TfIdf(LexicalIndexer):
             indexer.vectorizer = file_data['vectorizer']
             indexer.matrix = file_data['matrix']
             if indexer.matrix is None:
-                raise ValueError("Matrix is empty in TF-IDF load")
+                raise RagError("Matrix is empty in TF-IDF load")
             return indexer
-        except Exception:
-            raise ValueError("Error loading index with TF-IDF")
+        except Exception as e:
+            raise RagError("Error loading index with TF-IDF") from e
 
 
 class Bm25(LexicalIndexer):
@@ -112,7 +114,7 @@ class Bm25(LexicalIndexer):
 
     def search_batch(self, queries: List[str], k: int) -> List[List[int]]:
         if queries == []:
-            raise ValueError("The questions query can't be empty")
+            raise RagError("The questions query can't be empty")
         if k <= 0 or self.bm is None:
             return [[] for _ in queries]
 
@@ -124,7 +126,7 @@ class Bm25(LexicalIndexer):
 
     def save(self, directory: Path) -> None:
         if self.bm is None:
-            raise ValueError("Index not fitted")
+            raise RagError("Index not fitted")
 
         directory.mkdir(parents=True, exist_ok=True)
         self.bm.save(str(directory / "bm25"))
@@ -133,8 +135,8 @@ class Bm25(LexicalIndexer):
     def load(cls, directory: Path) -> 'Bm25':
         directory = Path(str(directory / "bm25"))
         if not directory.exists():
-            raise ValueError(f"{directory} don't exist, "
-                             "pls rebuild the index")
+            raise RagError(f"{directory} don't exist, "
+                           "pls rebuild the index")
         index = cls()
         index.bm = bm25s.BM25.load(str(directory), load_corpus=False)
         return index

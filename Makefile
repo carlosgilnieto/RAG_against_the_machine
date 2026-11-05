@@ -30,7 +30,7 @@ MYPY_FLAGS = --warn-return-any --warn-unused-ignores --ignore-missing-imports --
 # === RAG ===
 SIZE = 2000
 METHOD = BM25
-K = 5
+K = 10
 QUESTION = "What activation formats does the fused batched MoE layer return in vLLM?"
 
 all: install
@@ -45,11 +45,17 @@ index:
 search:
 	@$(PYTHON) $(MAIN) search $(QUESTION) --k $(K)
 
+
+search_dataset: search-dataset-docs search-dataset-code
+
 search-dataset-docs: #clean-tests
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --k 20
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --k $(K)
 
 search-dataset-code: #clean-tests
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --k 20
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --k $(K)
+
+
+evaluate: evaluate-docs evaluate-code
 
 evaluate-docs: search-dataset-docs
 	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/search_results/UnansweredQuestions/dataset_docs_public.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_docs_public.json"
@@ -85,9 +91,10 @@ clean:
 	@find . -type d -name "__pycache__" | xargs rm -rf
 	@echo "$(OK)Deleted python & mypy cache files$(RESET)"
 
-# clean-tests:
-# 	-@rm tests/*
-# 	@echo "$(OK)Deleted tests files$(RESET)"
+clean-files:
+	-@rm -rf data/output
+	-@rm -rf data/processed
+	@echo "$(OK)Deleted directories$(RESET)"
 
 clean-uv-cache:
 	@echo "$(WARNING)Deleting uv cache$(RESET)"
@@ -98,9 +105,6 @@ clean-venv: clean-uv-cache
 	@echo "$(OK)Deleted $(UV_PROJECT_ENVIRONMENT)$(RESET)"
 	-@rm -rf .venv
 	@echo "$(OK)Deleted .venv$(RESET)"
-
-debug-env:
-	@env | grep UV_
 
 
 .PHONY = run install lint clean clean-uv-cache clean-venv debug-env

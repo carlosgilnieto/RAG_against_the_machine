@@ -1,33 +1,48 @@
 
 from pathlib import Path
-from typing import List
+from typing import List, Dict, Type
 
 from src.errors import RagError
-from src.indexer import LexicalIndexer, TfIdf, Bm25
 from src.data_models import (SourceFile,
                              Chunk,
                              IndexMeta)
-from src.cli_io import _write_model
+
+from src.files_io import write_model, read_model
+from src.indexer import LexicalIndexer, TfIdf, Bm25
+from src.retriever import Retriever
 
 
-def _build_index(chunks: List[Chunk],
-                 output_dir: Path,
-                 method: str) -> None:
+INDEXERS: Dict[str, Type[LexicalIndexer]] = {"tfidf": TfIdf, "bm25": Bm25}
+
+
+def build_index(chunks: List[Chunk],
+                output_dir: Path,
+                method: str) -> None:
     source_file = SourceFile(sources=[c.source
                                       for c in chunks])
     text_to_index = [c.text_to_index
                      for c in chunks]
 
-    match method:
-        case "tfidf":
-            indexer: LexicalIndexer = TfIdf()
-        case "bm25":
-            indexer: LexicalIndexer = Bm25()
-        case _:
-            raise RagError("invalid index_mode only: TF-IDF or BM25")
+    try:
+        indexer = INDEXERS[method]()
+    except KeyError:
+        raise RagError("invalid index_mode only: TF-IDF or BM25")
 
     indexer.fit(text_to_index)
     indexer.save(output_dir)
 
-    _write_model(source_file, output_dir, "sources")
-    _write_model(IndexMeta(method=method), output_dir, "meta")
+    write_model(source_file, output_dir, "sources.json")
+    write_model(IndexMeta(method=method), output_dir, "meta.json")
+
+
+def load_index(data_dir: Path) -> Retriever:
+    index_meta = read_model(data_dir / "meta.json", IndexMeta)
+    source_file = read_model(data_dir / "sources.json", SourceFile)
+
+    try:
+        indexer = INDEXERS[index_meta.method].load(data_dir)
+    except KeyError:
+        raise RagError("Invalid index_mode only: TF-IDF or BM25")
+    except RagError as e:
+        raise RagError(f"{e}. Rebuild the index with the 'index' command")
+    return Retriever(indexer, source_file.sources)

@@ -1,6 +1,6 @@
-import time
 import torch
 
+from tqdm import tqdm
 from typing import List
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
@@ -34,13 +34,11 @@ class Generator():
         model_inputs = self.tokenizer([prompt], return_tensors="pt").to(self.model.device)
         # conduct text completion
 
-        start = time.time()
         generated_ids = self.model.generate(
             **model_inputs,
             max_new_tokens=100,
             do_sample=False
         )
-        end = time.time()
         output_ids = generated_ids[0][len(model_inputs.input_ids[0]):].tolist() 
 
         content = self.tokenizer.decode(output_ids, skip_special_tokens=True).strip("\n")
@@ -54,6 +52,14 @@ class Generator():
                              question=question,
                              retrieved_sources=retrieved_sources,
                              answer=content)
+
+    def generate_answers(
+            self,
+            queries: List[MinimalSearchResults]
+            ) -> List[MinimalAnswer]:
+        return [self.generate_answer(query)
+                for query in tqdm(queries, desc="Generating answers")]
+
 
     def get_text_from_src(self, retrieved_src: List[MinimalSource]) -> str:
         source_txt = ""
