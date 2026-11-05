@@ -46,10 +46,10 @@ search:
 	@$(PYTHON) $(MAIN) search $(QUESTION) --k $(K)
 
 search-dataset-docs: #clean-tests
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --k 10
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --k 20
 
 search-dataset-code: #clean-tests
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --k 10
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --k 20
 
 evaluate-docs: search-dataset-docs
 	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/search_results/UnansweredQuestions/dataset_docs_public.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_docs_public.json"

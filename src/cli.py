@@ -16,8 +16,13 @@ from src.data_models import (MinimalAnswer,
                              Chunk,
                              SourceFile)
 
-from src.cli_io import (_search_files,
-                        _to_int)
+from src.cli_io import (RagError,
+                        _search_files,
+                        _to_int,
+                        _validate_int,
+                        _validate_dir,
+                        _validate_file)
+from src.index_store import _build_index
 from src.chunking import make_chunks
 from src.indexer import TfIdf, Bm25, LexicalIndexer
 from src.retriever import Retriever
@@ -43,56 +48,24 @@ class Rag:
               output_dir: str = INDEX_DIR,
               method: str = "BM25") -> None:
         """Ingest data/raw/ and build the index under data/processed/"""
+
         try:
-            max_chunk_size = _to_int(max_chunk_size,
-                                     "max_chunk_size",
-                                     (0, 2000))
-            corpus_paths = _search_files(data_dir)
-        except (FileNotFoundError, ValueError) as e:
-            raise FireError(e)
+            max_chunk_size = _validate_int(max_chunk_size, "max_chunk_size",
+                                           0, 2000)
+            data_path = _validate_dir(data_dir)
+            output_path = _validate_dir(output_dir, create=True)
 
-        chunks: List[Chunk] = make_chunks(corpus_paths, max_chunk_size)
+            corpus_paths = _search_files(data_path)
 
-        if chunks is None:
-            raise FireError("No chunks created")
+            chunks: List[Chunk] = make_chunks(corpus_paths, max_chunk_size)
+            if chunks is None:
+                raise RagError("No chunks created")
 
-        self._build_index(chunks, Path(output_dir), method.lower())
-
-    def _build_index(self, chunks: List[Chunk],
-                     output_dir: Path,
-                     method: str) -> None:
-        """
-        Despues de hacer el chunking crea:
-            sources.json: Lista de los MinimalSources
-            <index>.pkl: El Index dependiendo del modelo usado
-        """
-        # MinimalSource del chunk
-        source_file = SourceFile(sources=[c.source for c in chunks])
-        # Context + raw_text
-        text_to_index = [c.text_to_index for c in chunks]
-
-        match method:
-            case "tfidf":
-                indexer: LexicalIndexer = TfIdf()
-            case "bm25":
-                indexer: LexicalIndexer = Bm25()
-            case _:
-                raise FireError("invalid index_mode only: TF-IDF or BM25")
-
-        output_dir.mkdir(parents=True, exist_ok=True)
-
-        # print(text_to_index)
-        indexer.fit(text_to_index)
-        indexer.save(output_dir)
-
-        with open(output_dir / "sources.json", "w", encoding="utf-8") as f:
-            f.write(source_file.model_dump_json(indent=4, ensure_ascii=True))
-
-        with open(output_dir / "meta.json", "w", encoding="utf-8") as f:
-            json.dump({"method": method}, f)
+            _build_index(chunks, output_path, method.lower())
+        except RagError as e:
+            raise FireError(str(e))
 
         print(f"Succesfully build index in '{output_dir}'")
-    # endregion
 
     # region search
     def search(self,
@@ -107,6 +80,8 @@ class Rag:
         except ValueError as e:
             raise FireError(e)
 
+        if not type(question) is str:
+            raise FireError("--question <query> Must be a valid string")
         if question.strip() == "":
             raise FireError("Invalid <question>: "
                             "Question cannot be an empty string")
@@ -196,8 +171,11 @@ class Rag:
             raise FireError("Invalid --k: "
                             f"Max value {len(retriever.sources)}.")
 
-        queries: List[UnansweredQuestion] = (self.
-                                             _read_dataset(dataset_path))
+        try:
+            queries: List[UnansweredQuestion] = (self.
+                                                 _read_dataset(dataset_path))
+        except ValidationError as e:
+            FireError(e)
 
         queries_txt = [query.question
                        for query in queries]
@@ -236,6 +214,9 @@ class Rag:
                     raise FireError("Invalid JSON format: "
                                     "Expected a single root element named "
                                     "'rag_questions'.")
+                test = RagDataset.model_validate(data)
+                if len(test.rag_questions) <= 0:
+                    raise FireError("Dataset is empty")
 
             return [UnansweredQuestion(**q)
                     for q in tqdm(data["rag_questions"],
@@ -249,7 +230,7 @@ class Rag:
             raise FireError(f"Invalid JSON in {path}: {e}")
         except IsADirectoryError:
             raise FireError(f"{path} is a directory "
-                             "not a path to a valid .json .")
+                            "not a path to a valid .json .")
 
     # endregion
 
@@ -259,7 +240,7 @@ class Rag:
                  dataset_path: str = DATASET_PATH) -> None:
         """Compara el resultado sacado por nostros y lo compara con un ground-truth"""
 
-        ks = [1, 3, 5, 10]
+        ks = [1, 3, 5, 10, 20]
 
         try:
             path: str = str(dataset_path)
@@ -267,6 +248,9 @@ class Rag:
                 data = json.load(f)
             try:
                 rag_dataset = RagDataset.model_validate(data)
+
+                if len(rag_dataset.rag_questions) <= 0:
+                    raise FireError("Ground-truth sources is empty")
             except ValidationError:
                 raise FireError(f"{dataset_path} "
                                 "is not a valid ground-truth dataset.")
@@ -292,8 +276,9 @@ class Rag:
                             ] = get_results_id_map(search_rs)
 
         for k in ks:
-            print(f"Recall@{k}:", recall(results_id_map,
-                                         rag_dataset.rag_questions, k))
+            recall_result = recall(results_id_map,
+                                   rag_dataset.rag_questions, k)
+            print(f"Recall@{k}:", f"{recall_result:.2f}")
     # endregion
 
     # region answer
@@ -301,6 +286,11 @@ class Rag:
                question: str,
                k: int = 5,
                index_dir: str = INDEX_DIR) -> MinimalAnswer:
+
+        try:
+            k = _to_int(k, "k")
+        except ValueError as e:
+            raise FireError(e)
 
         if k <= 0:
             raise FireError("Invalid --k: Expected a minimum value of 1.")
@@ -346,7 +336,7 @@ class Rag:
             search_results=search_results,
             k=student_results.k)
 
-        Path.mkdir(save_directory, exist_ok=True)
+        Path.mkdir(save_directory, parents=True, exist_ok=True)
         with open(save_directory +
                   "/" +
                   Path(student_search_results_path).name, "w") as f:
