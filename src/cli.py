@@ -39,7 +39,7 @@ class Cli:
 
         try:
             max_chunk_size = _validate_int(max_chunk_size, "max_chunk_size",
-                                           1, 2000)
+                                           250, 2000)
             data_path = _validate_dir(data_dir)
             output_path = _validate_dir(output_dir, create=True)
 
@@ -94,7 +94,7 @@ class Cli:
 
         try:
             k = _validate_int(k, "k", min_value=1)
-            dataset_path: Path = _validate_file(dataset_path)
+            new_dataset_path: Path = _validate_file(dataset_path)
             index_path = _validate_dir(index_dir)
 
             retriever = load_index(index_path)
@@ -102,7 +102,7 @@ class Cli:
             _validate_int(k, "k",
                           min_value=1, max_value=len(retriever.sources))
 
-            queries = get_queries(dataset_path)
+            queries = get_queries(new_dataset_path)
             queries_txt = [query.question
                            for query in queries]
 
@@ -124,13 +124,13 @@ class Cli:
                 StudentSearchResults(search_results=search_results,
                                      k=k),
                 save_dir,
-                dataset_path.name
+                new_dataset_path.name
             )
         except RagError as e:
             raise FireError(str(e))
 
         print("Saved 'student_search_results' to "
-              f"{save_dir / dataset_path.name}")
+              f"{save_dir / new_dataset_path.name}")
 
     def evaluate(self,
                  student_search_results_path: str = STUDENT_RESULT_PATH,
@@ -145,7 +145,7 @@ class Cli:
                 RagDataset)
 
             try:
-                _validate_ground_truth(ground_truth)
+                answered = _validate_ground_truth(ground_truth)
             except RagError as e:
                 raise RagError(f"{dataset_path} "
                                f"is not a valid ground-truth:{e}")
@@ -157,7 +157,7 @@ class Cli:
 
             for k in [1, 3, 5, 10]:
                 recall_result = recall(results_id_map,
-                                       ground_truth.rag_questions, k)
+                                       answered, k)
                 print(f"Recall@{k}:", f"{recall_result:.2f}")
 
         except RagError as e:

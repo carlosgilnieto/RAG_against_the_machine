@@ -62,7 +62,9 @@ class Chunk(BaseModel):
 
     @property
     def text_to_index(self) -> str:
-        return self.context + " \n" + self.text
+        if self.context:
+            return self.context + " \n" + self.text
+        return self.text
 
 
 class IndexMeta(BaseModel):

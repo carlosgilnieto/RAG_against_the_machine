@@ -122,7 +122,7 @@ class Bm25(LexicalIndexer):
                                         token_pattern=self.token_pattern,
                                         stopwords=self.stopwords)
         docs, _ = self.bm.retrieve(queries_tokens, k=k)
-        return docs.tolist()
+        return list(docs.tolist())
 
     def save(self, directory: Path) -> None:
         if self.bm is None:

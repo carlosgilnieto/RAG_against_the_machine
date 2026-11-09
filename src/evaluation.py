@@ -32,16 +32,17 @@ def get_iou(student_search: MinimalSource,
 def recall(results_id_map: Dict[str, MinimalSearchResults],
            ground_truth: List[AnsweredQuestion],
            k: int = 5) -> float:
-    # checker = RecallChecker()
+    checker = RecallChecker()
     recalls: List[float] = []
 
     for answer in ground_truth:
         result: MinimalSearchResults | None = results_id_map.get(answer.
                                                                  question_id)
-        # checker.check(result, answer.sources[0])
+        checker.check(result, answer.sources[0])
         if result is None:
             recalls.append(0.0)
             continue
+
         sources = result.retrieved_sources[:k]
         finded: int = 0
         for dataset_srcs in answer.sources:
@@ -53,11 +54,7 @@ def recall(results_id_map: Dict[str, MinimalSearchResults],
         recall_questions = finded / len(answer.sources)
         recalls.append(recall_questions)
 
-    # for i in range(6):
-    #     question = checker.files[i]
-    #     chunk_file(question["source"], f"{i}_s_{question["id"]}")
-    #     chunk_file(question["correct"], f"{i}_ok_{question["id"]}")
-    # print(checker)
+    print(checker)
     return sum(recalls) / len(recalls)
 
 
@@ -70,7 +67,7 @@ def get_results_id_map(student_results: StudentSearchResults) -> AnsweredMap:
 
 # region DEBUG
 class RecallChecker:
-    def __init__(self):
+    def __init__(self) -> None:
         self.ok: int = 0
         self.vocab: int = 0 # Numero de preguntas que no coincide el file_path en ningun source
         self.chunking: int = 0 # file_path correcto pero otro rango de caracteres
@@ -79,7 +76,8 @@ class RecallChecker:
 
         self.files: List[Dict[str, MinimalSource]] = []
 
-    def check(self, search_rs: MinimalSearchResults, correct_src: MinimalSource):
+    def check(self, search_rs: MinimalSearchResults,
+              correct_src: MinimalSource) -> None:
         self.total += 1
         first_overlap = None   # puesto del primer resultado que solapa
         same_file = False      # ¿hubo algún resultado del mismo archivo?
@@ -102,8 +100,8 @@ class RecallChecker:
                 self.ranking += 1
         elif same_file:
             for source in search_rs.retrieved_sources:
-                chunk_file(source, f"{self.chunking}_s_{search_rs.question_id}")
-                # chunk_file(correct_src, f"{self.chunking}_ok_{search_rs.question_id}")
+                chunk_file(source,
+                           f"{self.chunking}_s_{search_rs.question_id}")
             self.chunking += 1
         else:
             self.vocab += 1
@@ -120,9 +118,10 @@ class RecallChecker:
 
 def chunk_file(source: MinimalSource, file_name: str) -> None:
 
+    from pathlib import Path
     with open(source.file_path, "r") as f:
         text = f.read()
-
+    Path.mkdir(Path("tests"), parents=True, exist_ok=True)
     with open("tests/" + file_name + ".txt", "w") as f:
         f.write(str(source) +
                 text[source.first_character_index:

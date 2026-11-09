@@ -1,9 +1,4 @@
-import pickle
-import numpy as np
-
-from typing import List, cast
-from sklearn.metrics.pairwise import cosine_similarity
-from scipy.sparse import spmatrix
+from typing import List
 
 from src.indexer import LexicalIndexer
 from src.data_models import MinimalSource
@@ -30,7 +25,8 @@ class Retriever:
                      queries: List[str],
                      k: int) -> List[List[MinimalSource]]:
         """
-        Devuelve una lista con una lista de i del source que le toca a cada query
+        Devuelve una lista con una lista de i del source
+        que le toca a cada query
         i = el source en la lista de sources/chunks
 
         Son dos bucles:
@@ -44,4 +40,3 @@ class Retriever:
             results.append([self.sources[i]
                             for i in result])
         return results
-        

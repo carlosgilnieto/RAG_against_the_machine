@@ -13,7 +13,8 @@ M = TypeVar("M", bound=BaseModel)
 
 def search_files(data_dir: Path) -> List[Path]:
     print("Searching .py & .md files in data/raw...")
-    py_paths: List[Path] = list((data_dir / "vllm/").rglob("*.py"))
+    py_paths: List[Path] = (list((data_dir / "vllm/").rglob("*.py"))
+                            + list((data_dir).glob("*.txt")))
     md_paths: List[Path] = (list((data_dir / "docs/").rglob("*.md"))
                             + list((data_dir).glob("*.md")))
 
@@ -58,14 +59,15 @@ def _validate_dataset(dataset_path: Path) -> RagDataset:
     return dataset
 
 
-def _validate_ground_truth(ground_truth: RagDataset) -> None:
-    unanswered = [q for q in ground_truth.rag_questions
-                  if not isinstance(q, AnsweredQuestion)]
+def _validate_ground_truth(ground_truth: RagDataset) -> List[AnsweredQuestion]:
+    answered = [q for q in ground_truth.rag_questions
+                if isinstance(q, AnsweredQuestion)]
 
-    if unanswered:
-        raise RagError(f"{len(unanswered)} of "
+    if len(answered) != len(ground_truth.rag_questions):
+        raise RagError(f"{len(ground_truth.rag_questions) - len(answered)} of "
                        f"{len(ground_truth.rag_questions)} questions "
                        "have no sources/answer")
+    return answered
 
 
 def get_queries(dataset_path: Path) -> List[UnansweredQuestion]:

@@ -105,8 +105,8 @@ class Chunker(ABC, Generic[T]):
                         self.chunking_by_lenght(header_start, header_end,
                                                 context)
 
-                    label: str = self.get_context_label(unit)
-                    new_context: str = context
+                    label: Optional[str] = self.get_context_label(unit)
+                    new_context: List[str] = context
                     if label and (not context or label != context[-1]):
                         new_context = context + [label]
                     self.chunking(childrens, new_context)
@@ -129,7 +129,7 @@ class Chunker(ABC, Generic[T]):
     def chunking_by_lenght(self,
                            first_index: int,
                            last_index: int,
-                           context: str) -> None:
+                           context: List[str]) -> None:
         # last_index = self.get_last_char_index(unit)
         # first_index = self.get_first_char_index(unit)
         limit_index = first_index

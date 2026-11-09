@@ -44,7 +44,7 @@ search:
 	@$(PYTHON) $(MAIN) search $(QUESTION) --k $(K)
 
 
-search_dataset: search-dataset-docs search-dataset-code
+search-dataset: search-dataset-docs search-dataset-code
 
 search-dataset-docs: #clean-tests
 	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --k $(K)
@@ -88,6 +88,9 @@ clean:
 	@rm -rf .mypy_cache
 	@find . -type d -name "__pycache__" | xargs rm -rf
 	@echo "$(OK)Deleted python & mypy cache files$(RESET)"
+
+
+clean-all: clean clean-files clean-venv
 
 clean-files:
 	-@rm -rf data/output

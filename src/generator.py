@@ -1,7 +1,7 @@
 import torch
 
 from tqdm import tqdm
-from typing import List
+from typing import List, Any
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
 from src.data_models import (MinimalSearchResults,
@@ -15,8 +15,8 @@ class Generator():
                  size: int = 5) -> None:
         self.model_name: str = model_name
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
-        self.model = AutoModelForCausalLM.from_pretrained(model_name,
-                                                          dtype=torch.float32)
+        self.model: Any = (AutoModelForCausalLM.
+                           from_pretrained(model_name, dtype=torch.float32))
         self.size: int = size
 
     def generate_answer(
@@ -31,22 +31,22 @@ class Generator():
 
         prompt = self.build_prompt(question, context)
 
-        model_inputs = self.tokenizer([prompt], return_tensors="pt").to(self.model.device)
-        # conduct text completion
+        model_inputs = self.tokenizer(
+            [prompt],
+            return_tensors="pt").to(self.model.device)
 
         generated_ids = self.model.generate(
             **model_inputs,
             max_new_tokens=100,
             do_sample=False
         )
-        output_ids = generated_ids[0][len(model_inputs.input_ids[0]):].tolist() 
+        output_ids: List[int] = (generated_ids[0]
+                                 [len(model_inputs.input_ids[0]):].
+                                 tolist())
 
-        content = self.tokenizer.decode(output_ids, skip_special_tokens=True).strip("\n")
-
-        # print("prompt_len:", len(model_inputs.input_ids[0]))
-        # print("thinking content:", thinking_content)
-        # print("content:", content)
-        # print("time:", f"{(end - start):.2f}s", "| token/s:", f"{(len(output_ids) / (end - start)):.2f}")
+        decoded = self.tokenizer.decode(output_ids, skip_special_tokens=True)
+        text: str = decoded if isinstance(decoded, str) else "".join(decoded)
+        content = text.strip("\n")
 
         return MinimalAnswer(question_id=question_id,
                              question=question,
@@ -59,7 +59,6 @@ class Generator():
             ) -> List[MinimalAnswer]:
         return [self.generate_answer(query)
                 for query in tqdm(queries, desc="Generating answers")]
-
 
     def get_text_from_src(self, retrieved_src: List[MinimalSource]) -> str:
         source_txt = ""
@@ -83,9 +82,9 @@ class Generator():
             {"role": "user", "content": prompt}
         ]
 
-        return self.tokenizer.apply_chat_template(
+        return str(self.tokenizer.apply_chat_template(
             messages,
             tokenize=False,
             add_generation_prompt=True,
             enable_thinking=False
-        )
+        ))
