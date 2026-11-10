@@ -56,6 +56,7 @@ class Chunker(ABC, Generic[T]):
         self.path: str = path
         self.max_chunk_size: int = max_chunk_size
         self.start_offsets: List[int] = [0]
+        self.lines: List[str] = []
 
     def calculate_file_start_offsets(self) -> List[int]:
         """
@@ -63,9 +64,9 @@ class Chunker(ABC, Generic[T]):
         """
         offsets: List[int] = [0]
 
-        lines = self.original_txt.splitlines(keepends=True)
-        for line in lines:
-            offsets.append(offsets[-1] + len(line))
+        self.lines = self.original_txt.split("\n")
+        for line in self.lines:
+            offsets.append(offsets[-1] + (len(line) + 1))
         self.start_offsets = offsets
         return self.start_offsets
 
@@ -240,12 +241,13 @@ class PyChunker(Chunker[ast.stmt]):
         Devuelve la posicion en el archivo del primer caracter de la unidad
         """
         line = unit.lineno
-        col = unit.col_offset
+        col = self._char_col(unit.lineno, unit.col_offset)
         decorators = getattr(unit, "decorator_list", [])
         if decorators:
             first = decorators[0]
             line = first.lineno
-            col = first.col_offset - 1
+            col = self._char_col(first.lineno, first.col_offset) - 1
+            # col = first.col_offset - 1
         return self.start_offsets[line - 1] + col
 
     def get_last_char_index(self, unit: ast.stmt) -> int:
@@ -255,8 +257,16 @@ class PyChunker(Chunker[ast.stmt]):
         if (unit.end_col_offset is None or
                 unit.end_lineno is None):
             raise ValueError(f"Unit is not close: {unit}")
-        return self.start_offsets[unit.end_lineno - 1] + unit.end_col_offset
+        return (self.start_offsets[unit.end_lineno - 1]
+                + self._char_col(unit.end_lineno, unit.end_col_offset))
     # endregion
+
+    def _char_col(self, line_no: int, byte_col: int) -> int:
+        line = self.lines[line_no - 1]
+        if line.isascii():
+            return byte_col
+        line_in_bytes = line.encode()
+        return len(line_in_bytes[:byte_col].decode())
 
     def module_info(self, unit: ast.stmt) -> None:
         """DEBUG"""
@@ -353,7 +363,7 @@ class MdChunker(Chunker[MdNode]):
         stack: List[MdNode] = [MdNode(0, 0, "START")]
         in_code_block: bool = False
 
-        for i, line in enumerate(self.original_txt.splitlines()):
+        for i, line in enumerate(self.lines):
             if self.is_code_block(line):
                 in_code_block = not in_code_block
 
