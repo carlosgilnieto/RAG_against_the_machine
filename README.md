@@ -4,24 +4,30 @@
 
 ## Description
 
-This project implements a Retrieval-Augmented Generation (RAG) system over the vLLM 0.10.1 source tree and documentation. Given a natural-language question, the system retrieves the most relevant fragments of the corpus (Python source files and Markdown documentation) and, optionally, generates an answer grounded only in those fragments.
+A language model only knows what it was trained on. Ask it about a library released last month, a private codebase or yesterday's incident, and it will either shrug or invent an answer. Retraining it every time the world changes is slow and expensive, so the idea here is different: instead of putting more knowledge *into* the model, we let the model reach out for the right information at answer time. A mechanic does not know how to fix every car, but knows which page of the manual to open.
 
-The goal is to build a complete pipeline — ingestion, chunking, indexing, retrieval, generation and evaluation — that runs on CPU-only machines and meets the performance and recall targets defined in the project subject:
+This project builds that pipeline for the vLLM 0.10.1 codebase. Given a natural-language question, the system:
 
-- Indexing the whole corpus in under 5 minutes.
-- Retrieving sources for 200 questions in under 90 seconds.
-- Recall@5 of at least 80% on documentation questions and 50% on code
-  questions.
+- indexes the Python source files and the Markdown documentation;
+- retrieves the most relevant snippets, pointing back to the exact file and character range;
+- generates an answer with `Qwen/Qwen3-0.6B`, using only the retrieved context;
+- measures retrieval quality with recall@k.
 
-The system exposes a command-line interface with `index`, `search`, `search_dataset`, `evaluate`, `answer` and `answer_dataset` commands, and produces JSON files that follow the data models required by the subject.
+The whole pipeline is designed to run on a CPU-only machine. The mandatory targets are:
+
+- indexing the full corpus in at most 5 minutes;
+- retrieving sources for 200 questions in at most 90 seconds;
+- recall@5 of at least 80% on documentation questions and 50% on code questions.
+
+The system exposes a CLI built with Python Fire. The commands are `index`, `search`, `search_dataset`, `answer`, `answer_dataset` and `evaluate`. The dataset commands write JSON files that follow the Pydantic models required by the subject; the single-query commands print their result or write a single JSON file.
 
 ## Instructions
 
 ### Requirements
 
-- Python 3.10 or later.
+- Python 3.10 or later (the version required by `pyproject.toml`).
 - [uv](https://docs.astral.sh/uv/) for dependency and environment management.
-- Disk space and network access for the first run, since the generation model (`Qwen/Qwen3-0.6B`) is downloaded from Hugging Face on first use.
+- Disk space and network access for the first generation run, because `Qwen/Qwen3-0.6B` is downloaded from Hugging Face on first use.
 
 ### Installation
 
@@ -31,34 +37,104 @@ cp .env.example .env
 make install
 ```
 
-`make install` creates the virtual environment at `UV_PROJECT_ENVIRONMENT`, symlinks it as `.venv`, and runs `uv sync` to install the dependencies declared in `pyproject.toml`.
+`make install` creates the virtual environment at `UV_PROJECT_ENVIRONMENT`, symlinks it as `.venv`, and runs `uv sync` to install the dependencies declared in `pyproject.toml`. If you prefer, `uv sync` can be run directly.
 
 ### Data layout
 
 ```text
 data/
-├── raw/vllm-0.10.1/          # corpus: vllm/*.py and docs/*.md
+├── raw/vllm-0.10.1/          # corpus: vllm/*.py, docs/*.md and top-level files
 ├── datasets/
 │   ├── UnansweredQuestions/  # questions without ground truth
 │   └── AnsweredQuestions/    # questions with ground-truth sources
-├── processed/                # generated index (sources.json, meta.json, bm25/ or tfidf.pkl)
-└── output/                   # generated search results and answers
+├── processed/                # generated index: sources.json, meta.json, bm25/ or tfidf.pkl
+└── output/
+    ├── search_results/               # StudentSearchResults JSON files
+    └── search_results_and_answer/    # StudentSearchResultsAndAnswer JSON files
 ```
 
-### Running the pipeline
+The `data/` directory is not committed. The evaluator provides the corpus and the datasets; place them under `data/` before running the pipeline. The default corpus path is `data/raw/vllm-0.10.1` and can be changed with `--data_dir`.
 
-The `Makefile` wraps the most common commands:
+### Building the index
 
-| Command | Description |
+```sh
+make index
+# or, directly:
+uv run python -m src index --max_chunk_size 2000
+```
+
+`--max_chunk_size` defaults to 2000 characters and accepts values between 250 and 2000. The lower bound is intentional: below 250 characters, chunks become too small to keep useful context, so the CLI rejects them.
+
+`--method` selects the lexical indexer (`BM25` by default, `TFIDF` as an alternative). 
+
+`--data_dir` and `--output_dir` control where the corpus is read from and where the index is written. The index is stored under `data/processed/`.
+
+### Searching
+
+Single query:
+
+```sh
+uv run python -m src search "How does vLLM handle prefix caching?" --k 10
+```
+
+This prints the ranked sources (question id, question and source spans) to standard output.
+
+A whole dataset:
+
+```sh
+uv run python -m src search_dataset \
+  --dataset_path data/datasets/UnansweredQuestions/dataset_docs_public.json \
+  --k 10 \
+  --save_directory data/output/search_results/UnansweredQuestions
+```
+
+This writes a `StudentSearchResults` JSON file named after the input dataset. Always scope `--save_directory` by dataset (`UnansweredQuestions` or `AnsweredQuestions`), because the public datasets share file names.
+
+### Generating answers
+
+Single query:
+
+```sh
+uv run python -m src answer "How does vLLM handle prefix caching?" --k 5
+```
+
+This writes `data/output/search_results_and_answer/answer.json`.
+
+A dataset of search results:
+
+```sh
+uv run python -m src answer_dataset \
+  --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+  --save_directory data/output/search_results_and_answer/UnansweredQuestions
+```
+
+This writes a `StudentSearchResultsAndAnswer` JSON file named after the input file.
+
+### Evaluating recall
+
+```sh
+uv run python -m src evaluate \
+  --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+  --dataset_path data/datasets/AnsweredQuestions/dataset_docs_public.json
+```
+
+The command prints recall@5 against the ground-truth dataset. It is meant for local iteration; the official score is computed by the provided moulinette, which the project never imports or calls.
+
+### Makefile shortcuts
+
+| Target | What it does |
 | --- | --- |
 | `make install` | Create the environment and install dependencies. |
-| `make index` | Chunk `data/raw/` and build the index in `data/processed/`. Uses `SIZE=2000` and `METHOD=BM25` by default. |
-| `make search` | Run a single query (`QUESTION`) and print the top-`K` sources. |
-| `make search_dataset` | Run retrieval over the public docs and code datasets. |
-| `make evaluate` | Compute recall@1, 3, 5 and 10 against the answered datasets. |
-| `make run` | Run `index`, `search_dataset` and `evaluate` in sequence. |
-| `make lint` | Run `flake8` and `mypy`. |
+| `make lint` | Run `flake8` and `mypy` with the flags required by the subject. |
 | `make clean` | Remove Python and mypy caches. |
+| `make debug` | Debug the program. |
+----
+| Target | What it does |
+| --- | --- |
+| `make index` | Chunk `data/raw/vllm-0.10.1/` and build the index in `data/processed/`. Uses `SIZE=2000` and `METHOD=BM25` by default. |
+| `make search` | Run a single query (`QUESTION`) and print the top-`K` sources. |
+| `make search-dataset` | Run retrieval over the public docs and code datasets. |
+| `make evaluate` | Search both datasets and compute recall@5 against the answered datasets. |
 | `make clean-files` | Remove `data/output/` and `data/processed/`. |
 
 Any target can be overridden, for example:
@@ -68,43 +144,36 @@ make index SIZE=2000 METHOD=BM25
 make search QUESTION="What does the fused MoE layer return?" K=10
 ```
 
-The CLI can also be invoked directly:
+For the complete retrieval/evaluation flow, run:
 
 ```sh
-uv run python -m src index --max_chunk_size 2000 --method BM25
-uv run python -m src search "your question" --k 10
-uv run python -m src search_dataset \
-  --dataset_path data/datasets/UnansweredQuestions/dataset_docs_public.json --k 10
-uv run python -m src evaluate \
-  --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
-  --dataset_path data/datasets/AnsweredQuestions/dataset_docs_public.json
-uv run python -m src answer "your question" --k 5
-uv run python -m src answer_dataset \
-  --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json
+make index
+make evaluate
 ```
 
 ## System architecture
 
-The pipeline is split into small modules under `src/`, each with a single
-responsibility:
+The pipeline is split into small modules under `src/`, each with a single responsibility:
 
 | Module | Responsibility |
 | --- | --- |
-| `cli.py` | Command-line interface (built with `fire`); validates arguments and orchestrates the pipeline. |
+| `__main__.py` | Entry point; exposes the `Cli` class through Fire. |
+| `cli.py` | Command-line interface, argument validation and pipeline orchestration. |
 | `config.py` | Default paths for the corpus, index, datasets and outputs. |
-| `files_io.py` | Discovers `.py` and `.md` files, reads and writes the Pydantic models as JSON. |
-| `chunking.py` | Splits files into chunks using the Python AST or the Markdown header tree. |
+| `data_models.py` | Pydantic models for questions, sources, search results, answers and internal index data. |
+| `files_io.py` | Discovers `.py`, `.md` and `.txt` files, reads and writes Pydantic models as JSON, validates datasets. |
+| `chunking.py` | Splits files into chunks with the Python AST or the Markdown header tree. |
+| `indexer.py` | Lexical indexers: `Bm25` (default) and `TfIdf`, plus identifier expansion. |
 | `index_store.py` | Builds and loads the index (`bm25/` or `tfidf.pkl`, `sources.json`, `meta.json`). |
-| `indexer.py` | Lexical indexers: `Bm25` (default) and `TfIdf`. |
 | `retriever.py` | Maps index positions to `MinimalSource` objects and returns top-k results. |
 | `generator.py` | Loads `Qwen/Qwen3-0.6B` and generates answers from retrieved chunks. |
-| `evaluation.py` | Computes recall@k using character-range IoU against ground truth. |
-| `data_models.py` | Pydantic models for questions, sources, search results and answers. |
+| `evaluation.py` | Computes character-range IoU and recall@k against ground truth. |
+| `errors.py` | `RagError`, the internal exception used to report validation and runtime problems. |
 
 Data flow:
 
 ```text
-data/raw/*.py,*.md
+data/raw/vllm-0.10.1/  (vllm/*.py, docs/*.md, top-level *.md/*.txt)
         │
         ▼
    files_io.search_files
@@ -120,173 +189,239 @@ data/raw/*.py,*.md
         │
         ├──►  search / search_dataset  ──►  StudentSearchResults JSON
         │
-        └──►  generator.Generator  ──►  MinimalAnswer / answers JSON
+        └──►  generator.Generator  ──►  MinimalAnswer / StudentSearchResultsAndAnswer JSON
 ```
 
-Each chunk stores its source file path and the first/last character offsets, so retrieved results point back to the exact region of the original file. The index stores only the chunk texts and the source list; no copies of the corpus are written to disk.
+Each chunk stores its source file path and the first/last character offsets, so retrieved results point back to the exact region of the original file. The index stores the source spans and the lexical structures; it does not write a second copy of the corpus to disk.
+
+When a chunk has structural context, the text actually indexed is:
+
+```text
+file_path + "\n" + context + " \n" + text
+```
+
+Chunks without context are indexed as their text alone. The file path and the structural context help lexical matching, while the stored character offsets still refer only to the original file text.
 
 ## Chunking strategy
 
-Chunking is structural rather than purely size-based. The chunker walks a syntax tree and groups sibling units into chunks of at most `max_chunk_size` characters (2000 by default).
+Chunking is structural rather than purely size-based. The chunker walks a syntax tree and groups sibling units into chunks of at most `max_chunk_size` characters (2000 by default). There are two distinct strategies, because a Python file and a Markdown page do not break apart the same way.
 
-- **Python files** are parsed with `ast`. Top-level statements are the initial units. If a unit is larger than the limit, its `body` is traversed recursively; if it still does not fit, its text is split by character length. Class and function names are accumulated as context labels.
-- **Markdown files** are parsed into a tree of headings (`#` to `######`). Headings and their bodies form units; oversized sections are traversed through their child headings and finally split by length. Fenced code blocks are not treated as headings.
-- Each chunk stores `context` (the chain of enclosing class/function or heading labels) and the chunker indexes `context + "\n" + text`, so a fragment keeps part of its structural context.
-- Chunks do not overlap. The trade-off is simplicity and exact offset tracking versus the risk of cutting a relevant passage across two chunks.
+### Python files
 
-Character offsets are computed from a per-line offset table, which makes `first_character_index` and `last_character_index` exact and cheap to produce.
+- The file is parsed with `ast`. Top-level statements are the initial units.
+- Sibling statements are grouped until adding another unit would exceed the limit.
+- If a unit is larger than the limit, the chunker saves the beginning of the unit (for example the class or function header) as its own chunk when it fits, then recurses into its `body`.
+- If a unit still does not fit, its text is split by character length.
+- Decorators are included in the span of the function or class they belong to, and docstrings stay with the body.
+- Class and function names are accumulated as context labels.
+
+A known limitation is that the traversal follows `body` only. Branches stored in `orelse`, `handlers` and `finalbody` (the `else`/`elif`, `except` and `finally` parts) are not visited, so some regions of the corpus are not covered by any chunk. This is discussed in the challenges section.
+
+### Markdown files
+
+- The file is parsed into a tree of headings (`#` to `######`).
+- Fenced code blocks are not treated as headings, so `#` lines inside code examples do not create sections.
+- Headings and their bodies form units. Sibling sections are grouped until the size limit is reached.
+- Oversized sections are traversed through their child headings; if a section is still too large, it is split by character length.
+- The heading chain is kept as context, for example `Deployment > Server Setup > Configuration > Advanced Options`.
+
+### Chunk boundaries and offsets
+
+- Chunks do not overlap. This keeps the index simple and the offsets exact, but a relevant passage can be cut across two chunks.
+- Character offsets are computed from a per-line offset table, which makes `first_character_index` and `last_character_index` exact and cheap to produce.
+- Python AST columns are UTF-8 byte offsets, not character offsets. For lines containing non-ASCII characters, the chunker converts them to character positions before storing a span. Without that conversion, offsets would drift in files with accents or other multibyte characters.
 
 ## Retrieval method
 
 Retrieval is lexical; no embeddings are used in the mandatory part.
 
-- **BM25 (default)**: the corpus is tokenized with the pattern `[A-Za-z]+|\d+`, English stop words are removed, and the documents are indexed with `bm25s`. At query time the same tokenizer is applied and `bm25s` returns the top-k chunk indices ranked by BM25 score.
-- **TF-IDF (alternative)**: `TfidfVectorizer` with lowercase, unigrams and bigrams, sublinear TF and English stop words. Queries are transformed with the fitted vectorizer and ranked by cosine similarity.
+### BM25 (default)
+
+The corpus is tokenized with the pattern `[A-Za-z]+|\d+`, English stop words are removed, and the documents are indexed with `bm25s`. At query time the same tokenizer is applied and `bm25s` returns the top-k chunk indices ranked by BM25 score.
+
+Code identifiers are expanded before tokenization. For every identifier, the tokenizer splits `snake_case` and `CamelCase` names and appends a lowercased concatenation of the parts:
+
+- `max_num_seqs` becomes `maxnumseqs`;
+- `HunYuanModel` becomes `hunyuanmodel`.
+
+The same expansion is applied to queries. This bridges the gap between a question that paraphrases an idea and source code that uses a compact identifier. It is one of the main reasons BM25 performs better than plain TF-IDF on code questions.
+
+### TF-IDF (alternative)
+
+`TfidfVectorizer` is configured with lowercase text, the same token pattern, unigrams and bigrams, sublinear TF and English stop words. Queries are transformed with the fitted vectorizer and ranked by cosine similarity.
+
+Both indexers implement the same `LexicalIndexer` interface, so the index format is selected by `--method` and recorded in `meta.json`. Loading an index with a different method, or with missing files, produces a clear error asking to rebuild it.
+
+### Ranking and batch retrieval
 
 The `Retriever` translates chunk indices into `MinimalSource` objects and supports both single queries and batches. Batch retrieval is used for datasets to avoid per-question overhead. The ranking is a flat top-k list per question; there is no reranking or score fusion step.
 
+Recall is computed by `src/evaluation.py`. A retrieved source counts as correct when it points to the same file as a ground-truth source and their character ranges overlap with IoU ≥ 0.05. The score of a question is the fraction of its ground-truth sources found in the top-k, and the final recall is the mean over all questions.
+
 ## Performance analysis
 
-Measurements below were taken on the development machine with `BM25` and `max_chunk_size=2000`. Absolute times depend on the hardware and on the number of retrieved sources.
+The measurements below were taken on the development machine with the default `BM25` indexer, `max_chunk_size=2000` and `k=10`, using the public datasets. Absolute times depend on the hardware.
 
 ### Recall
 
-| Corpus | Recall@5 | Recall@10 | Required |
-| --- | --- | --- | --- |
-| Documentation (`dataset_docs_public`) | 0.84 | 0.89 | ≥ 0.80 @5 |
-| Code (`dataset_code_public`) | 0.657 | 0.697 | ≥ 0.50 @5 |
+| Dataset | Recall@1 | Recall@3 | Recall@5 | Recall@10 | Required |
+| --- | --- | --- | --- | --- | --- |
+| Documentation (`dataset_docs_public`, 100 questions) | 0.61 | 0.80 | 0.87 | 0.93 | ≥ 0.80 @5 |
+| Code (`dataset_code_public`, 99 questions) | 0.61 | 0.72 | 0.79 | 0.87 | ≥ 0.50 @5 |
 
-Recall is computed by `src/evaluation.py`: a retrieved source counts as correct
-when it points to the same file as a ground-truth source and their character
-ranges overlap with IoU ≥ 0.05. The score of a question is the fraction of its
-ground-truth sources found in the top-k; the final recall is the mean over all
-questions.
+Both targets are met. The gap between documentation and code is expected: a documentation question usually points to a whole section, while a code question often points to a few lines inside a large function, so the IoU threshold and the chunk size interact more strongly.
+
+With the same chunks, TF-IDF reached 0.83 recall@5 on documentation and 0.62 on code. BM25 is the default because it was better on both datasets, especially on code.
 
 ### Speed
 
 | Stage | Measured | Required |
 | --- | --- | --- |
-| Indexing the whole vLLM 0.10.1 corpus | a few seconds | ≤ 5 minutes |
-| Retrieval, 100 questions | ~0.04 s | ≤ 90 s for 200 questions |
-| Answer generation, 1 source | ~4.2 s | — |
-| Answer generation, 10 sources | ~20.8 s | — |
+| Indexing the whole vLLM 0.10.1 corpus (1,028 files, 13,190 chunks) | ~8 s | ≤ 5 minutes |
+| Batch retrieval, 100 documentation questions | ~3.8 s wall time | ≤ 90 s for 200 questions |
+| Batch retrieval, 99 code questions | ~3.4 s wall time | ≤ 90 s for 200 questions |
+| Answer generation, 5 sources | ~15 s including model load | — |
 
-Indexing is dominated by parsing and tokenization, not by BM25 fitting.
-Retrieval is fast because the index is in memory and batch tokenization is
-vectorized. Generation is the slowest stage and scales with the number of
-sources placed in the prompt; it is therefore kept out of the mandatory
-retrieval/evaluation path.
+Indexing is dominated by parsing and tokenization, not by BM25 fitting. Retrieval is fast because the index is kept in memory and batch tokenization is vectorized; the measured wall time includes Python startup, so the retrieval computation itself is smaller. Generation is the slowest stage and scales with the number of sources placed in the prompt. `answer_dataset` reuses one `Generator` instance for the whole file, so the model is loaded once per run.
 
 ## Design decisions
 
-- **Lexical retrieval instead of embeddings.** BM25 requires no model download,
-  runs on CPU, and is fast to index. It met the recall targets on both public
-  datasets, so adding a vector index was left as a possible extension.
-- **BM25 as the default, TF-IDF as an alternative.** Both share the same
-  `LexicalIndexer` interface, so the index format is selected by `--method` and
-  recorded in `meta.json`.
-- **Structure-aware chunking with exact offsets.** Chunks reference the original
-  file by character range instead of duplicating text. This keeps the index
-  small and makes results directly verifiable against the corpus.
-- **`max_chunk_size=2000`.** Larger chunks preserve more context per retrieval
-  unit; smaller chunks improve precision but fragment code. 2000 gave the best
-  trade-off in our recall measurements.
-- **Pydantic models that mirror the subject.** The JSON schemas for questions,
-  sources, search results and answers are defined once in `data_models.py` and
-  validated on read and write.
-- **`fire` for the CLI.** It keeps the command surface small and generates help
-  from type hints, without a separate argument-parsing layer.
-- **Deterministic generation.** `Qwen/Qwen3-0.6B` is used with greedy decoding
-  (`do_sample=False`) and a prompt that instructs the model to answer only from
-  the provided context and to say it does not know otherwise.
+- **Lexical retrieval instead of embeddings.** BM25 requires no model download, runs on CPU and is fast to index. It met the recall targets on both public datasets, so adding a vector index was left as a possible extension rather than a mandatory dependency.
+- **TF-IDF first, BM25 after.** TF-IDF was the first indexer because it is easy to implement and easy to understand: it gave a working baseline to validate the rest of the pipeline. Once retrieval was working, BM25 was added because it gave better results on both datasets, especially on code. BM25 is now the default; TF-IDF remains available as an alternative.
+- **A common `LexicalIndexer` interface.** To make that switch clean, both methods implement the same abstract class. `LexicalIndexer` defines `fit`, `search_batch`, `save` and `load`, so adding another lexical method in the future only requires implementing those methods and registering the class in the indexer map; the retriever and the CLI stay unchanged. The selected method is exposed through `--method` and recorded in `meta.json`.
+- **Identifier expansion for code.** Splitting `snake_case` and `CamelCase` names and indexing the joined lowercase form makes code identifiers easier to match from natural-language questions. It is applied to both documents and queries.
+- **Custom chunkers instead of a generic splitter.** A generic text splitter hides the original offsets. The Python and Markdown chunkers keep exact character spans, which is what `MinimalSource` needs.
+- **Structure-aware chunking with exact offsets.** Chunks reference the original file by character range instead of duplicating text. This keeps the index small and makes every result directly verifiable against the corpus.
+- **Corpus scope.** Only `vllm/` and `docs/` (plus top-level files) are indexed. `tests/` and `examples/` were left out to keep the index focused; adding them is a possible recall improvement if code recall needs a boost.
+- **Chunk size range: 250-2000.** Larger chunks preserve more context per retrieval unit; smaller chunks improve precision but fragment code. The minimum of 250 characters is deliberate: below that, chunks are so small that they stop carrying useful context and retrieval gets worse, so there is no point in allowing them. The maximum of 2000 is the limit allowed by the moulinette and the setting used for the reported recall.
+- **File path and context in the indexed text.** Including the file path and the class/function or heading chain gives the retriever extra terms that are often present in the question, without changing the stored character spans.
+- **Pydantic models that mirror the subject.** The JSON schemas for questions, sources, search results and answers are defined once in `data_models.py` and validated on read and write. Internal models (`Chunk`, `SourceFile`, `IndexMeta`) are kept separate from the exchange models.
+- **Deterministic generation.** `Qwen/Qwen3-0.6B` is used with greedy decoding (`do_sample=False`), `max_new_tokens=100` and a prompt that instructs the model to answer only from the provided context and to say it does not know otherwise.
+- **Configurable dataset and index paths.** Defaults live in `config.py`, and the dataset commands expose their input and output paths as CLI arguments.
+
+The bonus directions from the subject (semantic embeddings, hybrid retrieval, incremental indexing, caching and a local HTTP API) are natural extensions of this architecture, but they are not part of the mandatory implementation described here.
 
 ## Challenges faced
 
-- **Python chunking without losing code.** A naive line-based splitter breaks
-  functions and classes. Parsing with `ast` preserves structure, but not every
-  statement is reachable through `body`: `orelse`, `handlers` and `finalbody`
-  branches (else/elif, except, finally) require explicit traversal. Some regions
-  of the corpus are therefore not covered by any chunk, which lowers recall on
-  code questions. The fix is to extend the traversal to those fields.
-- **Markdown structure.** Headings inside fenced code blocks must not be parsed
-  as sections. Tracking fence state while building the header tree avoids
-  spurious sections, but very large sections still need a length-based fallback.
-- **Recall on code is harder than on documentation.** Code questions often
-  target a few lines inside a large function, so the IoU threshold and chunk
-  size interact strongly. Increasing chunk size improved document recall but
-  diluted code precision.
-- **Generation latency.** Prompting with ten sources takes about five times
-  longer than with one. The number of sources sent to the model is therefore
-  configurable and defaults to a smaller value for `answer`.
-- **Model download and memory.** The first generation run downloads the model
-  and loads it in `float32`; `HF_HOME` can be set in `.env` to keep the cache
-  outside the home directory.
+- **Python chunking without losing code.** A naive line-based splitter breaks functions and classes. Parsing with `ast` preserves structure, but not every statement is reachable through `body`: `orelse`, `handlers` and `finalbody` branches (else/elif, except, finally) require explicit traversal. Some regions of the corpus are therefore not covered by any chunk, which lowers recall on code questions. The next step is to extend the traversal to those fields.
+- **Markdown structure.** Headings inside fenced code blocks must not be parsed as sections. Tracking fence state while building the header tree avoids spurious sections, but very large sections still need a length-based fallback. Adding the full heading chain also has a limit: in deeply nested pages, the context can become longer than the section itself.
+- **Non-ASCII offsets.** Python's AST reports columns as UTF-8 byte offsets. In files with accents or other multibyte characters, using them directly as character indices shifts every span on that line. Converting byte columns to character columns fixed the mismatch.
+- **Recall on code is harder than on documentation.** Code questions often target a few lines inside a large function, so the IoU threshold and chunk size interact strongly. Changing the chunk size moves the trade-off: larger chunks preserve more context but can dilute code precision. BM25 with identifier expansion performed better than plain TF-IDF on code (0.79 vs 0.62 recall@5).
+- **Generation latency and memory.** Prompting with many sources takes longer than prompting with one, and the model is loaded in `float32`. The number of sources sent to the model is configurable, `answer_dataset` loads the model once, and `HF_HOME` can be set in `.env` to keep the cache outside the home directory.
+
 
 ## Example usage
 
-Build the index and run a single query:
+The commands below are the reference interface. The Makefile targets are shortcuts for the evaluation workflow and wrap these same commands.
+
+### 1. Build the index
 
 ```sh
-make index
-make search QUESTION="What activation formats does the fused batched MoE layer return in vLLM?" K=10
+uv run python -m src index --max_chunk_size 2000 --method BM25
 ```
 
-Run retrieval over the public datasets and evaluate recall:
+### 2. Search a single query
 
 ```sh
-make search_dataset
-make evaluate
+uv run python -m src search "What activation formats does the fused batched MoE layer return in vLLM?" --k 10
 ```
 
-Expected evaluation output:
+This prints the ranked sources to standard output.
+
+### 3. Search a dataset
+
+```sh
+uv run python -m src search_dataset \
+  --dataset_path data/datasets/UnansweredQuestions/dataset_docs_public.json \
+  --k 10 \
+  --save_directory data/output/search_results/UnansweredQuestions
+```
+
+This writes `data/output/search_results/UnansweredQuestions/dataset_docs_public.json`.
+
+### 4. Evaluate recall
+
+```sh
+uv run python -m src evaluate \
+  --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+  --dataset_path data/datasets/AnsweredQuestions/dataset_docs_public.json
+```
+
+Expected output:
 
 ```text
-Recall@1: 0.xx
-Recall@3: 0.xx
-Recall@5: 0.84
-Recall@10: 0.89
+Recall@5: 0.87
 ```
 
-Generate an answer grounded in the retrieved sources:
+For the code dataset:
+
+```sh
+uv run python -m src search_dataset \
+  --dataset_path data/datasets/UnansweredQuestions/dataset_code_public.json \
+  --k 10 \
+  --save_directory data/output/search_results/UnansweredQuestions
+
+uv run python -m src evaluate \
+  --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_code_public.json \
+  --dataset_path data/datasets/AnsweredQuestions/dataset_code_public.json
+```
+
+Expected output:
+
+```text
+Recall@5: 0.79
+```
+
+### 5. Generate an answer for a single query
 
 ```sh
 uv run python -m src answer "How does vLLM handle prefix caching?" --k 5
 ```
 
-This writes `data/output/search_results_and_answer/answer.json` with the
-question, the retrieved sources and the generated answer. To generate answers
-for a whole dataset of search results:
+This writes `data/output/search_results_and_answer/answer.json` with the question, the retrieved sources and the generated answer.
+
+### 6. Generate answers for a dataset
 
 ```sh
 uv run python -m src answer_dataset \
-  --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json
+  --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
+  --save_directory data/output/search_results_and_answer/UnansweredQuestions
 ```
 
-Search results are written to
-`data/output/search_results/UnansweredQuestions/<dataset_name>.json` in the
-`StudentSearchResults` format required by the subject.
+This writes a `StudentSearchResultsAndAnswer` JSON file named after the input file.
 
+The search output follows the `StudentSearchResults` model:
+
+```json
+{
+  "search_results": [
+    {
+      "question_id": "q1",
+      "question": "How to configure OpenAI server?",
+      "retrieved_sources": [
+        {
+          "file_path": "data/raw/vllm-0.10.1/docs/serving/openai_compatible_server.md",
+          "first_character_index": 9867,
+          "last_character_index": 10100
+        }
+      ]
+    }
+  ],
+  "k": 10
+}
+```
+
+The answer output follows the `StudentSearchResultsAndAnswer` model and adds an `answer` field to each result.
 
 ## Resources
 
 ### References
 
-- Lewis et al., *Retrieval-Augmented Generation for Knowledge-Intensive NLP
-  Tasks* (2020): https://arxiv.org/abs/2005.11401
+- Fire python Package: https://google.github.io/python-fire/guide/
+- Chunking stategy: https://dev.to/synsun/rag-profundo-estrategias-de-chunking-bases-de-datos-vectoriales-y-optimizacion-2epd)
+- Python `ast` module for chunk code: https://docs.python.org/3/library/ast.html
+- tf-idf vs bm25: https://www.ai-bites.net/tf-idf-and-bm25-for-rag-a-complete-guide/
 - `bm25s` documentation: https://github.com/xhluca/bm25s
-- scikit-learn `TfidfVectorizer`:
-  https://scikit-learn.org/stable/modules/generated/sklearn.feature_extraction.text.TfidfVectorizer.html
-- Python `ast` module: https://docs.python.org/3/library/ast.html
+- scikit-learn `TfidfVectorizer`: https://scikit-learn.org/stable/modules/generated/sklearn.feature_extraction.text.TfidfVectorizer.html
 - Hugging Face Transformers: https://huggingface.co/docs/transformers
 - Qwen3-0.6B model card: https://huggingface.co/Qwen/Qwen3-0.6B
-- vLLM documentation: https://docs.vllm.ai/
-- 42 RAG subject (project requirements and evaluation protocol).
-
-### Use of AI
-
-<Describe here how AI was used, for which tasks and in which parts of the
-project. Be specific and honest: for example, which tools (ChatGPT, Claude,
-GitHub Copilot, etc.), what they helped with (understanding BM25, debugging the
-AST chunker, reviewing Pydantic models, writing tests, drafting this README) and
-which parts were written and validated by you. If AI was not used, state that
-explicitly.>

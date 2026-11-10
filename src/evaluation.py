@@ -32,13 +32,13 @@ def get_iou(student_search: MinimalSource,
 def recall(results_id_map: Dict[str, MinimalSearchResults],
            ground_truth: List[AnsweredQuestion],
            k: int = 5) -> float:
-    checker = RecallChecker()
+    # checker = RecallChecker()
     recalls: List[float] = []
 
     for answer in ground_truth:
         result: MinimalSearchResults | None = results_id_map.get(answer.
                                                                  question_id)
-        checker.check(result, answer.sources[0])
+        # checker.check(result, answer.sources[0])
         if result is None:
             recalls.append(0.0)
             continue
@@ -54,7 +54,7 @@ def recall(results_id_map: Dict[str, MinimalSearchResults],
         recall_questions = finded / len(answer.sources)
         recalls.append(recall_questions)
 
-    print(checker)
+    # print(checker)
     return sum(recalls) / len(recalls)
 
 

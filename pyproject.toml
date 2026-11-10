@@ -3,7 +3,7 @@ name = "rag"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.10"
 dependencies = [
     "bm25s>=0.3.12",
     "fire>=0.7.1",
@@ -12,7 +12,7 @@ dependencies = [
     "scikit-learn>=1.7.2",
     "torch>=2.14.1",
     "tqdm>=4.70.1",
-    "transformers>=5.21.0",
+    "transformers>=5.14.1",
 ]
 
 [dependency-groups]
