@@ -99,9 +99,9 @@ class RecallChecker:
             else:
                 self.ranking += 1
         elif same_file:
-            for source in search_rs.retrieved_sources:
+            for i, source in enumerate(search_rs.retrieved_sources):
                 chunk_file(source,
-                           f"{self.chunking}_s_{search_rs.question_id}")
+                           f"{self.chunking}_{i}_s_{search_rs.question_id}")
             self.chunking += 1
         else:
             self.vocab += 1

@@ -155,7 +155,8 @@ class Cli:
                                  MinimalSearchResults
                                  ] = get_results_id_map(student_rs)
 
-            for k in [1, 3, 5, 10]:
+            # for k in [1, 3, 5, 10]:
+            for k in [5]:
                 recall_result = recall(results_id_map,
                                        answered, k)
                 print(f"Recall@{k}:", f"{recall_result:.2f}")

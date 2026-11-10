@@ -1,5 +1,6 @@
 import pickle
 import bm25s
+import re
 
 import numpy as np
 from abc import ABC, abstractmethod
@@ -11,6 +12,9 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 from src.errors import RagError
+
+IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+CAMEL = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 
 
 class LexicalIndexer(ABC):
@@ -105,6 +109,7 @@ class Bm25(LexicalIndexer):
 
     def fit(self, corpus: List[str]) -> None:
         # Tokenizar el corpus
+        corpus = [expand_identifiers(doc_text) for doc_text in corpus]
         corpus_tokens = bm25s.tokenize(corpus,
                                        token_pattern=self.token_pattern,
                                        stopwords=self.stopwords)
@@ -118,6 +123,7 @@ class Bm25(LexicalIndexer):
         if k <= 0 or self.bm is None:
             return [[] for _ in queries]
 
+        queries = [expand_identifiers(query) for query in queries]
         queries_tokens = bm25s.tokenize(queries,
                                         token_pattern=self.token_pattern,
                                         stopwords=self.stopwords)
@@ -140,3 +146,23 @@ class Bm25(LexicalIndexer):
         index = cls()
         index.bm = bm25s.BM25.load(str(directory), load_corpus=False)
         return index
+
+
+def expand_identifiers(text: str) -> str:
+    if text.strip() == "":
+        return ""
+
+    extras: list[str] = []
+    for ident in IDENT.findall(text):                #max_num_seqs | HunYuanModel
+        parts: List[str] = []
+        for word in ident.split("_"):                #[max, num, seqs] | [HunYuanModel]
+            parts.extend(CAMEL.findall(word))        #[max] -> [max, num] -> [max, num, seqs] | [Hun, Yuan, Model]
+        if len(parts) <= 1:
+            continue
+        extras.append("".join(parts).lower())        #maxnumseqs | hunyuanmodel
+        # if len(parts) > 2:
+        #     for a, b in zip(parts, parts[1:]):       #(max, num), (num, seqs) | (hun, yuan) (yuan, model)
+        #         extras.append(a.lower() + b.lower()) #[maxnum, numseqs] | [hunyuan, yuanmodel]
+    if extras == []:
+        return text
+    return text + " " + " ".join(extras)

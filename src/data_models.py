@@ -63,7 +63,9 @@ class Chunk(BaseModel):
     @property
     def text_to_index(self) -> str:
         if self.context:
-            return self.context + " \n" + self.text
+            return (self.source.file_path + "\n" +
+                    self.context + " \n" +
+                    self.text)
         return self.text
 
 
