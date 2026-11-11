@@ -8,5 +8,5 @@ STUDENT_RESULT_PATH = ("data/output/search_results/"
 SEARCH_RESULTS_DIR = "data/output/search_results/UnansweredQuestions"
 ANSWER_RESULTS_DIR = "data/output/search_results_and_answer"
 
-MAX_CONTEXT_TOKENS = 20000
-MAX_SOURCES_CONTEXT = 3
+MAX_CTXT_TOKENS = 20000
+MAX_SRCS_CTXT = 5

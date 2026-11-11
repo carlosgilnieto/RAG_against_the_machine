@@ -19,7 +19,8 @@ from src.config import (RAW_DATA_DIR,
                         DATASET_PATH,
                         STUDENT_RESULT_PATH,
                         SEARCH_RESULTS_DIR,
-                        ANSWER_RESULTS_DIR)
+                        ANSWER_RESULTS_DIR,
+                        MAX_SRCS_CTXT)
 from src.files_io import (search_files,
                           get_queries,
                           write_model,
@@ -241,7 +242,8 @@ class Cli:
     def answer(self,
                question: str,
                k: int = 10,
-               index_dir: str = INDEX_DIR) -> MinimalAnswer:
+               index_dir: str = INDEX_DIR,
+               use_srcs: int = MAX_SRCS_CTXT) -> MinimalAnswer:
         """
         Generate an answer for a single question.
 
@@ -249,6 +251,8 @@ class Cli:
             question: Natural-language question to answer.
             k: Number of sources to retrieve and use as context.
             index_dir: Directory containing the persisted index.
+            use_srcs: Maximum number of retrieved sources sent to the
+                model as context. Defaults to ``MAX_SRCS_CTXT``.
 
         Returns:
             A MinimalAnswer object with the generated answer.
@@ -261,11 +265,13 @@ class Cli:
             start = time.perf_counter()
             question = _validate_question(question)
             k = _validate_int(k, "k", min_value=1)
+            use_srcs = _validate_int(use_srcs, "use_srcs",
+                                     min_value=1, max_value=k)
             _validate_dir(index_dir)
 
             result = self.search(question, k, index_dir)
-            max_src = (3
-                       if k >= 3
+            max_src = (use_srcs
+                       if k >= use_srcs
                        else
                        k)
             answer_result = (Generator(max_src=max_src).
@@ -282,7 +288,8 @@ class Cli:
     def answer_dataset(
         self,
         student_search_results_path: str,
-        save_directory: str = ANSWER_RESULTS_DIR
+        save_directory: str = ANSWER_RESULTS_DIR,
+        use_srcs: int = MAX_SRCS_CTXT
             ) -> None:
         """
         Generate answers for every question in a search-results file.
@@ -293,6 +300,8 @@ class Cli:
                 will be answered.
             save_directory: Directory where the answers file is
                 written.
+            use_srcs: Maximum number of retrieved sources sent to the
+                model as context. Defaults to ``MAX_SRCS_CTXT``.
 
         Returns:
             None. A StudentSearchResultsAndAnswer JSON file is
@@ -306,11 +315,12 @@ class Cli:
             student_rs_path = _validate_file(student_search_results_path)
             student_rs = read_model(student_rs_path,
                                     StudentSearchResults)
-
-            max_src = (3
-                       if student_rs.k >= 3
+            k = student_rs.k
+            use_srcs = _validate_int(use_srcs, "use_srcs", min_value=1)
+            max_src = (use_srcs
+                       if k >= use_srcs
                        else
-                       student_rs.k)
+                       k)
             generator = Generator(max_src=max_src)
             search_results = (generator.
                               generate_answers(student_rs.search_results))

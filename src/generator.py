@@ -8,7 +8,7 @@ from src.data_models import (MinimalSearchResults,
                              MinimalAnswer,
                              MinimalSource)
 
-from src.config import (MAX_CONTEXT_TOKENS)
+from src.config import (MAX_CTXT_TOKENS)
 
 
 class Generator():
@@ -42,7 +42,7 @@ class Generator():
         self.model: Any = (AutoModelForCausalLM.
                            from_pretrained(model_name, dtype=torch.float32))
         self.max_src: int = max_src
-        self.max_context_tokens: int = MAX_CONTEXT_TOKENS
+        self.max_context_tokens: int = MAX_CTXT_TOKENS
 
     def generate_answer(
             self,

@@ -95,10 +95,10 @@ This writes a `StudentSearchResults` JSON file named after the input dataset. Al
 Single query:
 
 ```sh
-uv run python -m src answer "How does vLLM handle prefix caching?" --k 5
+uv run python -m src answer "How does vLLM handle prefix caching?" --k 10
 ```
 
-This writes `data/output/search_results_and_answer/answer.json`.
+`--k` controls how many sources are retrieved, and `--use_srcs` controls how many of them are sent to the model (3 by default). If `k` is smaller than `--use_srcs`, all retrieved sources are used. The command prints the prompt size against the model window and the elapsed time, and writes `data/output/search_results_and_answer/answer.json`.
 
 A dataset of search results:
 
@@ -109,6 +109,13 @@ uv run python -m src answer_dataset \
 ```
 
 This writes a `StudentSearchResultsAndAnswer` JSON file named after the input file.
+
+Generation is bounded in two ways, so the prompt stays inside the model window and answering stays fast:
+
+- **3 sources in the context by default.** `answer` and `answer_dataset` send only the best 3 sources to the model (`MAX_SRCS_CTXT = 3` in `config.py`), even when `k` (or the `k` stored in the search-results file) is larger. The limit is configurable with `--use_srcs N`, for example `answer "..." --k 10 --use_srcs 5`; `answer_dataset` accepts the same flag. The full retrieved list is still reported in `retrieved_sources`; the extra sources are only used for the output, not for the prompt. The top-ranked sources are the most relevant, and every additional source makes the prompt longer and generation slower.
+- **A token budget for the context window.** `build_context` adds sources in rank order until `MAX_CTXT_TOKENS` (20,000 tokens, defined in `config.py`) is exhausted. Each source is prefixed with its file path, those header tokens are charged to the budget too, and the last source is truncated to whatever budget remains. Sources that do not fit are skipped. When running `answer`, the prompt size is printed as `<prompt tokens>/<max_position_embeddings>`, so the occupancy of the model window can be checked.
+
+The prompt is rendered with the tokenizer chat template (`enable_thinking=False`), and generation uses greedy decoding (`do_sample=False`) with `max_new_tokens=250`.
 
 ### Evaluating recall
 
@@ -166,7 +173,7 @@ The pipeline is split into small modules under `src/`, each with a single respon
 | `indexer.py` | Lexical indexers: `Bm25` (default) and `TfIdf`, plus identifier expansion. |
 | `index_store.py` | Builds and loads the index (`bm25/` or `tfidf.pkl`, `sources.json`, `meta.json`). |
 | `retriever.py` | Maps index positions to `MinimalSource` objects and returns top-k results. |
-| `generator.py` | Loads `Qwen/Qwen3-0.6B` and generates answers from retrieved chunks. |
+| `generator.py` | Loads `Qwen/Qwen3-0.6B` and generates answers from the top `--use_srcs` retrieved chunks (3 by default), within a 20,000-token context budget. |
 | `evaluation.py` | Computes character-range IoU and recall@k against ground truth. |
 | `errors.py` | `RagError`, the internal exception used to report validation and runtime problems. |
 
@@ -280,7 +287,7 @@ With the same chunks, TF-IDF reached 0.83 recall@5 on documentation and 0.62 on 
 | Indexing the whole vLLM 0.10.1 corpus (1,028 files, 13,190 chunks) | ~8 s | ≤ 5 minutes |
 | Batch retrieval, 100 documentation questions | ~3.8 s wall time | ≤ 90 s for 200 questions |
 | Batch retrieval, 99 code questions | ~3.4 s wall time | ≤ 90 s for 200 questions |
-| Answer generation, 5 sources | ~15 s including model load | — |
+| Answer generation, 3 sources by default | ~15 s including model load | — |
 
 Indexing is dominated by parsing and tokenization, not by BM25 fitting. Retrieval is fast because the index is kept in memory and batch tokenization is vectorized; the measured wall time includes Python startup, so the retrieval computation itself is smaller. Generation is the slowest stage and scales with the number of sources placed in the prompt. `answer_dataset` reuses one `Generator` instance for the whole file, so the model is loaded once per run.
 
@@ -296,7 +303,7 @@ Indexing is dominated by parsing and tokenization, not by BM25 fitting. Retrieva
 - **Chunk size range: 250-2000.** Larger chunks preserve more context per retrieval unit; smaller chunks improve precision but fragment code. The minimum of 250 characters is deliberate: below that, chunks are so small that they stop carrying useful context and retrieval gets worse, so there is no point in allowing them. The maximum of 2000 is the limit allowed by the moulinette and the setting used for the reported recall.
 - **File path and context in the indexed text.** Including the file path and the class/function or heading chain gives the retriever extra terms that are often present in the question, without changing the stored character spans.
 - **Pydantic models that mirror the subject.** The JSON schemas for questions, sources, search results and answers are defined once in `data_models.py` and validated on read and write. Internal models (`Chunk`, `SourceFile`, `IndexMeta`) are kept separate from the exchange models.
-- **Deterministic generation.** `Qwen/Qwen3-0.6B` is used with greedy decoding (`do_sample=False`), `max_new_tokens=100` and a prompt that instructs the model to answer only from the provided context and to say it does not know otherwise.
+- **Deterministic generation with a bounded prompt.** `Qwen/Qwen3-0.6B` is used with greedy decoding (`do_sample=False`), `max_new_tokens=250` and a prompt that instructs the model to answer only from the provided context and to say it does not know otherwise. The prompt is kept bounded twice: only `--use_srcs` retrieved sources are included (3 by default), and the context is cut off at `MAX_CTXT_TOKENS` (20,000) tokens. This keeps generation fast and avoids overflowing the model context window, while the JSON output still lists every retrieved source.
 - **Configurable dataset and index paths.** Defaults live in `config.py`, and the dataset commands expose their input and output paths as CLI arguments.
 
 ## Challenges faced
@@ -305,7 +312,7 @@ Indexing is dominated by parsing and tokenization, not by BM25 fitting. Retrieva
 - **Markdown structure.** Headings inside fenced code blocks must not be parsed as sections. Tracking fence state while building the header tree avoids spurious sections, but very large sections still need a length-based fallback. Adding the full heading chain also has a limit: in deeply nested pages, the context can become longer than the section itself.
 - **Non-ASCII offsets.** Python's AST reports columns as UTF-8 byte offsets. In files with accents or other multibyte characters, using them directly as character indices shifts every span on that line. Converting byte columns to character columns fixed the mismatch.
 - **Recall on code is harder than on documentation.** Code questions often target a few lines inside a large function, so the IoU threshold and chunk size interact strongly. Changing the chunk size moves the trade-off: larger chunks preserve more context but can dilute code precision. BM25 with identifier expansion performed better than plain TF-IDF on code (0.79 vs 0.62 recall@5).
-- **Generation latency and memory.** Prompting with many sources takes longer than prompting with one, and the model is loaded in `float32`. The number of sources sent to the model is configurable, `answer_dataset` loads the model once, and `HF_HOME` can be set in `.env` to keep the cache outside the home directory.
+- **Generation latency and memory.** Prompting with many sources takes longer than prompting with one, and the model is loaded in `float32`. Generation is therefore limited to the `--use_srcs` best sources (3 by default) and a 20,000-token context budget; raising `--use_srcs` trades speed for more context. The remaining retrieved sources are still written to the JSON but are not sent to the model. `answer_dataset` reuses one `Generator` instance for the whole file, so the model is loaded once, and `HF_HOME` can be set in `.env` to keep the cache outside the home directory.
 
 
 ## Example usage
@@ -373,10 +380,10 @@ Recall@5: 0.79
 ### 5. Generate an answer for a single query
 
 ```sh
-uv run python -m src answer "How does vLLM handle prefix caching?" --k 5
+uv run python -m src answer "How does vLLM handle prefix caching?" --k 10
 ```
 
-This writes `data/output/search_results_and_answer/answer.json` with the question, the retrieved sources and the generated answer.
+This writes `data/output/search_results_and_answer/answer.json` with the question, the retrieved sources and the generated answer. It retrieves 10 sources but sends 3 of them to the model by default; use `--use_srcs N` to change how many are sent. It also prints the prompt size against the model window together with the elapsed time.
 
 ### 6. Generate answers for a dataset
 
