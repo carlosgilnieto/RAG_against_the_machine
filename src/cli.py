@@ -1,3 +1,4 @@
+import time
 from fire.core import FireError
 
 from pathlib import Path
@@ -31,11 +32,38 @@ from src.generator import Generator
 
 
 class Cli:
+    """
+    Command-line interface for the RAG pipeline.
+
+    Exposes commands to build an index, run single or batch searches,
+    evaluate retrieval quality, and generate answers from retrieved
+    sources.
+    """
+
     def index(self, max_chunk_size: int = 2000,
               data_dir: str = RAW_DATA_DIR,
               output_dir: str = INDEX_DIR,
               method: str = "BM25") -> None:
-        """Ingest data/raw/ and build the index under data/processed/"""
+        """
+        Ingest the raw corpus and build a search index.
+
+        Validates the input arguments, splits the corpus documents
+        into chunks, and stores the resulting index on disk.
+
+        Args:
+            max_chunk_size: Maximum size of each chunk in characters.
+            data_dir: Directory containing the raw corpus files.
+            output_dir: Directory where the index is written.
+            method: Retrieval method used to build the index
+                (for example, ``"BM25"``).
+
+        Returns:
+            None. The index is written to ``output_dir``.
+
+        Raises:
+            FireError: If a validation step or the indexing process
+                fails.
+        """
 
         try:
             max_chunk_size = _validate_int(max_chunk_size, "max_chunk_size",
@@ -59,7 +87,23 @@ class Cli:
                question: str,
                k: int = 10,
                index_dir: str = INDEX_DIR) -> MinimalSearchResults:
-        """Return the top-k sources for a single query"""
+        """
+        Return the top-k sources for a single query.
+
+        Args:
+            question: Natural-language query to search for.
+            k: Number of sources to retrieve. Must be between 1 and
+                the number of indexed sources.
+            index_dir: Directory containing the persisted index.
+
+        Returns:
+            A ``MinimalSearchResults`` object with the question and
+            the retrieved sources.
+
+        Raises:
+            FireError: If the arguments are invalid or the index
+                cannot be loaded.
+        """
         try:
             _validate_int(k, "k", min_value=1)
 
@@ -88,8 +132,23 @@ class Cli:
                        index_dir: str = INDEX_DIR
                        ) -> None:
         """
-        Run search over a whole dataset and write a
-        StudentSearchResults JSON file.
+        Run a search over a whole dataset and save the results.
+
+        Args:
+            dataset_path: Path to the dataset JSON file with the
+                questions to search for.
+            k: Number of sources to retrieve per question.
+            save_directory: Directory where the results file is
+                written.
+            index_dir: Directory containing the persisted index.
+
+        Returns:
+            None. A StudentSearchResults JSON file is written to
+            save_directory.
+
+        Raises:
+            FireError: If the arguments are invalid, the index cannot
+                be loaded, or the results cannot be written.
         """
 
         try:
@@ -135,6 +194,21 @@ class Cli:
     def evaluate(self,
                  student_search_results_path: str = STUDENT_RESULT_PATH,
                  dataset_path: str = DATASET_PATH) -> None:
+        """
+        Evaluate search results against a ground-truth dataset.
+
+        Args:
+            student_search_results_path: Path to the
+                ``StudentSearchResults`` JSON file to evaluate.
+            dataset_path: Path to the ground-truth dataset file.
+
+        Returns:
+            None. The recall score is printed to standard output.
+
+        Raises:
+            FireError: If the files are invalid or the ground truth
+                cannot be validated.
+        """
         try:
             student_rs = read_model(
                 _validate_file(student_search_results_path),
@@ -166,18 +240,40 @@ class Cli:
 
     def answer(self,
                question: str,
-               k: int = 5,
+               k: int = 10,
                index_dir: str = INDEX_DIR) -> MinimalAnswer:
+        """
+        Generate an answer for a single question.
+
+        Args:
+            question: Natural-language question to answer.
+            k: Number of sources to retrieve and use as context.
+            index_dir: Directory containing the persisted index.
+
+        Returns:
+            A MinimalAnswer object with the generated answer.
+
+        Raises:
+            FireError: If the arguments are invalid or the answer
+                cannot be generated.
+        """
         try:
+            start = time.perf_counter()
             question = _validate_question(question)
             k = _validate_int(k, "k", min_value=1)
             _validate_dir(index_dir)
 
             result = self.search(question, k, index_dir)
-            answer_result = Generator(size=k).generate_answer(result)
+            max_src = (3
+                       if k >= 3
+                       else
+                       k)
+            answer_result = (Generator(max_src=max_src).
+                             generate_answer(result, True))
 
             write_model(answer_result, Path(RESULTS_DIR), "answer.json")
-
+            end = time.perf_counter()
+            print(f"Time: {end-start:2f}s")
             return answer_result
         except RagError as e:
             raise FireError(str(e))
@@ -188,13 +284,34 @@ class Cli:
         student_search_results_path: str,
         save_directory: str = ANSWER_RESULTS_DIR
             ) -> None:
+        """
+        Generate answers for every question in a search-results file.
 
+        Args:
+            student_search_results_path: Path to the
+                StudentSearchResults JSON file whose questions
+                will be answered.
+            save_directory: Directory where the answers file is
+                written.
+
+        Returns:
+            None. A StudentSearchResultsAndAnswer JSON file is
+            written to save_directory.
+
+        Raises:
+            FireError: If the input file is invalid or the answers
+                cannot be written.
+        """
         try:
             student_rs_path = _validate_file(student_search_results_path)
             student_rs = read_model(student_rs_path,
                                     StudentSearchResults)
 
-            generator = Generator(size=student_rs.k)
+            max_src = (3
+                       if student_rs.k >= 3
+                       else
+                       student_rs.k)
+            generator = Generator(max_src=max_src)
             search_results = (generator.
                               generate_answers(student_rs.search_results))
 
@@ -208,7 +325,23 @@ class Cli:
 
 def _validate_int(value: object, name: str,
                   min_value: int = 0, max_value: int | None = None) -> int:
-    """Valida que sea un int"""
+    """
+    Validate that a value is an integer within an optional range.
+
+    Args:
+        value: Value to validate.
+        name: Argument name used in error messages.
+        min_value: Minimum allowed value, inclusive.
+        max_value: Maximum allowed value, inclusive, or None for
+            no upper bound.
+
+    Returns:
+        The validated integer.
+
+    Raises:
+        RagError: If value is a boolean, is not an integer, or is
+            outside the allowed range.
+    """
     if isinstance(value, bool) or not isinstance(value, int):
         raise RagError(f"--{name} must be an integer")
     if value < min_value:
@@ -219,13 +352,39 @@ def _validate_int(value: object, name: str,
 
 
 def _validate_str(value: object, name: str) -> str:
-    """Valida que sea un str"""
+    """
+    Validate that a value is a non-empty string.
+
+    Args:
+        value: Value to validate.
+        name: Argument name used in error messages.
+
+    Returns:
+        The validated string.
+
+    Raises:
+        RagError: If value is not a string or is empty.
+    """
     if not isinstance(value, str) or not value.strip():
         raise RagError(f"--{name} use a non-empty string value")
     return value
 
 
 def _validate_question(question: object) -> str:
+    """
+    Validate a question and convert it to text.
+
+    Args:
+        question: Value to validate. Accepts strings, integers, and
+            floats, but not booleans.
+
+    Returns:
+        The question converted to a string.
+
+    Raises:
+        RagError: If question is a boolean or has an unsupported
+            type.
+    """
     if (isinstance(question, bool) or
             not isinstance(question, (str, int, float))):
         raise RagError("--question must be text")
@@ -233,7 +392,19 @@ def _validate_question(question: object) -> str:
 
 
 def _validate_file(path: str) -> Path:
-    """Valida que el str sea la ruta de un archivo"""
+    """
+    Validate that a value is a path to an existing file.
+
+    Args:
+        path: String path to validate.
+
+    Returns:
+        A pathlib.Path pointing to the existing file.
+
+    Raises:
+        RagError: If path is not a non-empty string or does not
+            point to a regular file.
+    """
     if not isinstance(path, str) or not path.strip():
         raise RagError("The file path must be a non-empty string")
     file = Path(path)
@@ -243,7 +414,21 @@ def _validate_file(path: str) -> Path:
 
 
 def _validate_dir(dir: str, create: bool = False) -> Path:
-    """Valida que el str sea una ruta valida y la crea si no existe"""
+    """
+    Validate a directory path and optionally create the directory.
+
+    Args:
+        dir: String path to validate.
+        create: If True, create the directory (and its parents)
+            when it does not exist.
+
+    Returns:
+        A pathlib.Path pointing to the directory.
+
+    Raises:
+        RagError: If dir is not a non-empty string, cannot be
+            created, or does not point to a directory.
+    """
     if not isinstance(dir, str) or not dir.strip():
         raise RagError("The directory must be a non-empty string")
     folder = Path(dir)

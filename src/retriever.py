@@ -5,9 +5,27 @@ from src.data_models import MinimalSource
 
 
 class Retriever:
+    """
+    Resolve lexical index results to source locations.
+
+    Wraps a lexical indexer and the list of sources it indexes, so
+    index positions can be mapped back to ``MinimalSource`` objects.
+
+    Attributes:
+        indexer: Lexical indexer used to rank chunks.
+        sources: Sources indexed by ``indexer``.
+    """
+
     def __init__(self,
                  indexer: LexicalIndexer,
                  sources: List[MinimalSource]) -> None:
+        """
+        Initialize the retriever.
+
+        Args:
+            indexer: Lexical indexer used to rank chunks.
+            sources: Sources indexed by ``indexer``.
+        """
         self.indexer: LexicalIndexer = indexer
         self.sources: List[MinimalSource] = sources
 
@@ -15,8 +33,15 @@ class Retriever:
                query: str,
                k: int) -> List[MinimalSource]:
         """
-        Devuelve una lista de i del source
-        i = el source en la lista de sources/chunks
+        Return the most relevant sources for a query.
+
+        Args:
+            query: Query text to search for.
+            k: Number of sources to return.
+
+        Returns:
+            The retrieved sources, ordered from most to least
+            relevant.
         """
         index_results = self.indexer.search(query=query, k=k)
         return [self.sources[i] for i in index_results]
@@ -25,13 +50,15 @@ class Retriever:
                      queries: List[str],
                      k: int) -> List[List[MinimalSource]]:
         """
-        Devuelve una lista con una lista de i del source
-        que le toca a cada query
-        i = el source en la lista de sources/chunks
+        Return the most relevant sources for each query.
 
-        Son dos bucles:
-            1º Recorre la lista de queries
-            2º Recorre el i de los sources que les toca
+        Args:
+            queries: Query texts to search for.
+            k: Number of sources to return per query.
+
+        Returns:
+            One list of retrieved sources per query, ordered from
+            most to least relevant.
         """
         index_results = self.indexer.search_batch(queries=queries,
                                                   k=k)

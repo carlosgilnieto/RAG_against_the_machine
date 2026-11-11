@@ -10,6 +10,17 @@ AnsweredMap = Dict[str, MinimalSearchResults]
 
 def get_iou(student_search: MinimalSource,
             ground_truth: MinimalSource) -> float:
+    """
+    Compute the intersection over union of two source spans.
+
+    Args:
+        student_search: Source span returned by the student search.
+        ground_truth: Reference source span.
+
+    Returns:
+        The intersection over union of both character ranges, or
+        0.0 when they do not overlap.
+    """
 
     student_init = student_search.first_character_index
     student_end = student_search.last_character_index
@@ -32,6 +43,26 @@ def get_iou(student_search: MinimalSource,
 def recall(results_id_map: Dict[str, MinimalSearchResults],
            ground_truth: List[AnsweredQuestion],
            k: int = 5) -> float:
+    """
+    Compute the mean recall at k over a ground-truth dataset.
+
+    For each answered question, a source is considered found when
+    a retrieved source has the same file path and an intersection
+    over union of at least 0.05 with it. Questions missing from the
+    results map contribute a recall of 0.0.
+
+    Args:
+        results_id_map: Mapping from question ID to search results.
+        ground_truth: Answered questions used as ground truth.
+        k: Number of top retrieved sources to consider.
+
+    Returns:
+        The average recall over all ground-truth questions.
+
+    Raises:
+        ZeroDivisionError: If ``ground_truth`` is empty or a question
+            has no sources.
+    """
     # checker = RecallChecker()
     recalls: List[float] = []
 
@@ -59,7 +90,15 @@ def recall(results_id_map: Dict[str, MinimalSearchResults],
 
 
 def get_results_id_map(student_results: StudentSearchResults) -> AnsweredMap:
-    """Mapea el ID del pregunta con todo el contenido relacionado"""
+    """
+    Map each question ID to its search results.
+
+    Args:
+        student_results: Search results for a whole dataset.
+
+    Returns:
+        A dictionary mapping question IDs to their search results.
+    """
 
     return {sr.question_id: sr
             for sr in student_results.search_results}
@@ -67,7 +106,32 @@ def get_results_id_map(student_results: StudentSearchResults) -> AnsweredMap:
 
 # region DEBUG
 class RecallChecker:
+    """
+    Track retrieval failure categories for debugging.
+
+    Counts how many questions are retrieved correctly, fail because
+    of ranking, fail because of chunk boundaries, or fail because no
+    source comes from the expected file.
+
+    Attributes:
+        ok: Number of questions with an overlapping source in the
+            top five results.
+        vocab: Number of questions with no source from the expected
+            file.
+        chunking: Number of questions with the expected file but no
+            overlapping character range.
+        ranking: Number of questions with an overlapping source
+            outside the top five results.
+        total: Number of checked questions.
+        files: Details of questions whose expected file was missing.
+    """
+
     def __init__(self) -> None:
+        """
+        Initialize the checker counters.
+
+        All counters start at zero and no failing file is recorded.
+        """
         self.ok: int = 0
         self.vocab: int = 0 # Numero de preguntas que no coincide el file_path en ningun source
         self.chunking: int = 0 # file_path correcto pero otro rango de caracteres
@@ -78,6 +142,21 @@ class RecallChecker:
 
     def check(self, search_rs: MinimalSearchResults,
               correct_src: MinimalSource) -> None:
+        """
+        Classify the result of a single search against a correct source.
+
+        The first overlapping source determines whether the result
+        is counted as ``ok`` or ``ranking``. A same-file source
+        without overlap is counted as ``chunking`` and dumped for
+        debugging; otherwise the question is counted as ``vocab``.
+
+        Args:
+            search_rs: Search results to evaluate.
+            correct_src: Source span considered correct.
+
+        Returns:
+            None. The matching counter and failure list are updated.
+        """
         self.total += 1
         first_overlap = None   # puesto del primer resultado que solapa
         same_file = False      # ¿hubo algún resultado del mismo archivo?
@@ -110,6 +189,12 @@ class RecallChecker:
                                "correct": correct_src})
 
     def __str__(self) -> str:
+        """
+        Return a summary of the checker counters.
+
+        Returns:
+            A multi-line string with each counter and the total.
+        """
         return (f"ok: {self.ok}/{self.total}\n"
                 f"vocab: {self.vocab}/{self.total}\n"
                 f"ranking: {self.ranking}/{self.total}\n"
@@ -117,6 +202,16 @@ class RecallChecker:
 
 
 def chunk_file(source: MinimalSource, file_name: str) -> None:
+    """
+    Write a source span to a debug file.
+
+    Args:
+        source: Source span to write.
+        file_name: Name of the output file, without extension.
+
+    Returns:
+        None. The file is written under the ``tests`` directory.
+    """
 
     from pathlib import Path
     with open(source.file_path, "r") as f:

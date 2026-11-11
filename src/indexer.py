@@ -18,31 +18,102 @@ CAMEL = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 
 
 class LexicalIndexer(ABC):
+    """
+    Abstract interface for lexical retrieval indexes.
+
+    Subclasses implement fitting, batch search, and persistence for
+    a specific lexical retrieval method.
+    """
+
     @abstractmethod
     def fit(self, corpus: List[str]) -> None:
+        """
+        Fit the index on a corpus.
+
+        Args:
+            corpus: Documents to index.
+
+        Returns:
+            None.
+        """
         ...
 
     def search(self, query: str, k: int) -> List[int]:
-        """Devuelve los indices de chunks, ordenador por relevancia"""
+        """
+        Return the indices of the most relevant chunks.
+
+        Args:
+            query: Query text to search for.
+            k: Number of results to return.
+
+        Returns:
+            Chunk indices ordered from most to least relevant.
+        """
         return self.search_batch([query], k)[0]
 
     @abstractmethod
     def search_batch(self, queries: List[str], k: int) -> List[List[int]]:
-        """Devuelve los indices de chunks, ordenador por relevancia"""
+        """
+        Return the most relevant chunk indices for each query.
+
+        Args:
+            queries: Query texts to search for.
+            k: Number of results to return per query.
+
+        Returns:
+            One list of chunk indices per query, ordered from most
+            to least relevant.
+        """
         ...
 
     @abstractmethod
     def save(self, directory: Path) -> None:
+        """
+        Persist the fitted index to a directory.
+
+        Args:
+            directory: Directory where the index is written.
+
+        Returns:
+            None.
+        """
         ...
 
     @classmethod
     @abstractmethod
     def load(cls, directory: Path) -> 'LexicalIndexer':
+        """
+        Load a fitted index from a directory.
+
+        Args:
+            directory: Directory containing the persisted index.
+
+        Returns:
+            The loaded indexer.
+        """
         ...
 
 
 class TfIdf(LexicalIndexer):
+    """
+    TF-IDF lexical indexer.
+
+    Builds a TF-IDF matrix over word and bigram features and ranks
+    chunks by cosine similarity to the query.
+
+    Attributes:
+        vectorizer: Vectorizer used to transform texts into vectors.
+        matrix: Fitted document-term matrix, or ``None`` before
+            fitting.
+    """
+
     def __init__(self) -> None:
+        """
+        Initialize the TF-IDF indexer.
+
+        Configures the vectorizer and leaves the document matrix
+        unset until ``fit`` is called.
+        """
         self.vectorizer: TfidfVectorizer = TfidfVectorizer(
             lowercase=True,
             token_pattern=r"[A-Za-z]+|\d+",
@@ -53,10 +124,33 @@ class TfIdf(LexicalIndexer):
         self.matrix: Optional[spmatrix] = None
 
     def fit(self, corpus: List[str]) -> None:
+        """
+        Fit the vectorizer and build the document matrix.
+
+        Args:
+            corpus: Documents to index.
+
+        Returns:
+            None. The fitted matrix is stored in ``self.matrix``.
+        """
         self.matrix = self.vectorizer.fit_transform(corpus)
 
     def search_batch(self, queries: List[str], k: int) -> List[List[int]]:
-        """Trabaja una lista de preguntas"""
+        """
+        Return the most relevant chunk indices for each query.
+
+        Args:
+            queries: Query texts to search for.
+            k: Number of results to return per query.
+
+        Returns:
+            One list of chunk indices per query, ordered from most
+            to least relevant. Returns empty lists when ``k`` is not
+            positive or the index is not fitted.
+
+        Raises:
+            RagError: If ``queries`` is empty.
+        """
 
         if queries == []:
             raise RagError("The questions query can't be empty")
@@ -75,6 +169,18 @@ class TfIdf(LexicalIndexer):
         return results_vectors
 
     def save(self, directory: Path) -> None:
+        """
+        Persist the vectorizer and document matrix.
+
+        Args:
+            directory: Directory where the index is written.
+
+        Returns:
+            None.
+
+        Raises:
+            RagError: If the index has not been fitted.
+        """
         if self.matrix is None:
             raise RagError("No Matrix")
 
@@ -87,6 +193,18 @@ class TfIdf(LexicalIndexer):
 
     @classmethod
     def load(cls, directory: Path) -> 'TfIdf':
+        """
+        Load a fitted TF-IDF index from a directory.
+
+        Args:
+            directory: Directory containing the persisted index.
+
+        Returns:
+            The loaded TF-IDF indexer.
+
+        Raises:
+            RagError: If the index cannot be read or is empty.
+        """
         # CAPTURAR ERRORES PROPIOS
         try:
             with open(directory / "tfidf.pkl", 'rb') as f:
@@ -102,12 +220,42 @@ class TfIdf(LexicalIndexer):
 
 
 class Bm25(LexicalIndexer):
+    """
+    BM25 lexical indexer.
+
+    Expands identifiers in the corpus before tokenization and ranks
+    chunks with the ``bm25s`` implementation.
+
+    Attributes:
+        bm: Fitted BM25 index, or ``None`` before fitting.
+        token_pattern: Regular expression used to tokenize text.
+        stopwords: Language code for stop-word removal.
+    """
+
     def __init__(self) -> None:
+        """
+        Initialize the BM25 indexer.
+
+        Sets the tokenization options and leaves the index unset
+        until ``fit`` is called.
+        """
         self.bm: Optional[bm25s.BM25] = None
         self.token_pattern: str = r"[A-Za-z]+|\d+"
         self.stopwords: str = "en"
 
     def fit(self, corpus: List[str]) -> None:
+        """
+        Fit the BM25 index on a corpus.
+
+        Identifiers in each document are expanded before
+        tokenization.
+
+        Args:
+            corpus: Documents to index.
+
+        Returns:
+            None. The fitted index is stored in ``self.bm``.
+        """
         # Tokenizar el corpus
         corpus = [expand_identifiers(doc_text) for doc_text in corpus]
         corpus_tokens = bm25s.tokenize(corpus,
@@ -118,6 +266,21 @@ class Bm25(LexicalIndexer):
         self.bm.index(corpus_tokens)
 
     def search_batch(self, queries: List[str], k: int) -> List[List[int]]:
+        """
+        Return the most relevant chunk indices for each query.
+
+        Args:
+            queries: Query texts to search for.
+            k: Number of results to return per query.
+
+        Returns:
+            One list of chunk indices per query, ordered from most
+            to least relevant. Returns empty lists when ``k`` is not
+            positive or the index is not fitted.
+
+        Raises:
+            RagError: If ``queries`` is empty.
+        """
         if queries == []:
             raise RagError("The questions query can't be empty")
         if k <= 0 or self.bm is None:
@@ -131,6 +294,18 @@ class Bm25(LexicalIndexer):
         return list(docs.tolist())
 
     def save(self, directory: Path) -> None:
+        """
+        Persist the fitted BM25 index.
+
+        Args:
+            directory: Directory where the index is written.
+
+        Returns:
+            None.
+
+        Raises:
+            RagError: If the index has not been fitted.
+        """
         if self.bm is None:
             raise RagError("Index not fitted")
 
@@ -139,6 +314,18 @@ class Bm25(LexicalIndexer):
 
     @classmethod
     def load(cls, directory: Path) -> 'Bm25':
+        """
+        Load a fitted BM25 index from a directory.
+
+        Args:
+            directory: Directory containing the persisted index.
+
+        Returns:
+            The loaded BM25 indexer.
+
+        Raises:
+            RagError: If the persisted index does not exist.
+        """
         directory = Path(str(directory / "bm25"))
         if not directory.exists():
             raise RagError(f"{directory} don't exist, "
@@ -149,6 +336,20 @@ class Bm25(LexicalIndexer):
 
 
 def expand_identifiers(text: str) -> str:
+    """
+    Add split forms of compound identifiers to a text.
+
+    Snake_case and CamelCase identifiers are split into their parts,
+    and the lowercase concatenation of those parts is appended to
+    the original text to improve lexical matching.
+
+    Args:
+        text: Text whose identifiers are expanded.
+
+    Returns:
+        The original text followed by the expanded identifiers, or
+        an empty string when ``text`` is blank.
+    """
     if text.strip() == "":
         return ""
 

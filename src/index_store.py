@@ -18,6 +18,24 @@ INDEXERS: Dict[str, Type[LexicalIndexer]] = {"tfidf": TfIdf, "bm25": Bm25}
 def build_index(chunks: List[Chunk],
                 output_dir: Path,
                 method: str) -> None:
+    """
+    Build and persist a lexical index from chunks.
+
+    Fits the indexer selected by ``method``, saves it to
+    ``output_dir``, and writes the source list and index metadata
+    alongside it.
+
+    Args:
+        chunks: Chunks to index.
+        output_dir: Directory where the index files are written.
+        method: Indexing method, either ``"tfidf"`` or ``"bm25"``.
+
+    Returns:
+        None.
+
+    Raises:
+        RagError: If ``method`` is not a supported indexer.
+    """
     source_file = SourceFile(sources=[c.source
                                       for c in chunks])
     text_to_index = [c.text_to_index
@@ -36,6 +54,19 @@ def build_index(chunks: List[Chunk],
 
 
 def load_index(data_dir: Path) -> Retriever:
+    """
+    Load a persisted index and its sources.
+
+    Args:
+        data_dir: Directory containing the index files.
+
+    Returns:
+        A retriever backed by the loaded index and sources.
+
+    Raises:
+        RagError: If the metadata, sources, or index cannot be
+            loaded, or if the stored method is not supported.
+    """
     index_meta = read_model(data_dir / "meta.json", IndexMeta)
     source_file = read_model(data_dir / "sources.json", SourceFile)
 

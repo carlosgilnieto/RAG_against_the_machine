@@ -5,11 +5,32 @@ from typing import List, Optional
 
 
 class MinimalSource(BaseModel):
+    """
+    Represent a single source of information.
+
+    A source identifies a span of characters inside a corpus file.
+
+    Attributes:
+        file_path: Path to the source file, relative to the project
+            root and written exactly as in the ingested corpus.
+        first_character_index: Starting character position of the
+            source span.
+        last_character_index: Ending character position of the
+            source span.
+    """
+
     file_path: str
     first_character_index: int
     last_character_index: int
 
     def __str__(self) -> str:
+        """
+        Return a human-readable representation of the source.
+
+        Returns:
+            A multi-line string with the source path and character
+            range.
+        """
         return ("{\n"
                 f"  file_path: {self.file_path}\n"
                 f"  first_char_index: {self.first_character_index}\n"
@@ -18,50 +39,140 @@ class MinimalSource(BaseModel):
 
 
 class UnansweredQuestion(BaseModel):
+    """
+    Represent a question that has not been answered yet.
+
+    Attributes:
+        question_id: Unique identifier of the question. Generated
+            automatically when not provided.
+        question: Text of the question.
+    """
+
     question_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     question: str
 
 
 class AnsweredQuestion(UnansweredQuestion):
+    """
+    Represent a question together with its answer and sources.
+
+    Inherits ``question_id`` and ``question`` from
+    ``UnansweredQuestion``.
+
+    Attributes:
+        sources: Sources used to support the answer.
+        answer: Generated answer for the question.
+    """
+
     sources: List[MinimalSource]
     answer: str
 
 
 class RagDataset(BaseModel):
+    """
+    Represent a dataset of RAG questions.
+
+    Attributes:
+        rag_questions: Questions in the dataset, which may be
+            answered or unanswered.
+    """
+
     rag_questions: List[AnsweredQuestion | UnansweredQuestion]
 
 
 class MinimalSearchResults(BaseModel):
+    """
+    Represent the search results for a question.
+
+    Attributes:
+        question_id: Identifier of the question.
+        question: Text of the question.
+        retrieved_sources: Sources retrieved for the question.
+    """
+
     question_id: str
     question: str
     retrieved_sources: List[MinimalSource]
 
 
 class MinimalAnswer(MinimalSearchResults):
+    """
+    Represent a search result together with its generated answer.
+
+    Inherits ``question_id``, ``question``, and
+    ``retrieved_sources`` from ``MinimalSearchResults``.
+
+    Attributes:
+        answer: Generated answer for the question.
+    """
+
     answer: str
 
 
 class StudentSearchResults(BaseModel):
+    """
+    Represent search results produced for a whole dataset.
+
+    Attributes:
+        search_results: Search results for each question in the
+            dataset.
+        k: Number of results requested per question.
+    """
+
     search_results: List[MinimalSearchResults]
     k: int
 
 
 class StudentSearchResultsAndAnswer(BaseModel):
+    """
+    Represent search results with generated answers.
+
+    Attributes:
+        search_results: Answered search results for each question
+            in the dataset.
+        k: Number of results requested per question.
+    """
+
     search_results: List[MinimalAnswer]
     k: int
 
 
 class SourceFile(BaseModel):
+    """
+    Group the sources associated with a file.
+
+    Attributes:
+        sources: Minimal sources belonging to the file.
+    """
+
     sources: List[MinimalSource]
 
 
 class Chunk(BaseModel):
+    """
+    Represent a text chunk extracted from a corpus file.
+
+    Attributes:
+        text: Text content of the chunk.
+        source: Location of the chunk inside its source file.
+        context: Header context inherited from the document, if any.
+    """
+
     text: str
     source: MinimalSource
     context: Optional[str]
 
     @property
     def text_to_index(self) -> str:
+        """
+        Return the text to be indexed for this chunk.
+
+        When a context is present, the source path and context are
+        prepended to the chunk text.
+
+        Returns:
+            The text used when indexing the chunk.
+        """
         if self.context:
             return (self.source.file_path + "\n" +
                     self.context + " \n" +
@@ -70,4 +181,11 @@ class Chunk(BaseModel):
 
 
 class IndexMeta(BaseModel):
+    """
+    Store metadata describing a persisted index.
+
+    Attributes:
+        method: Retrieval method used to build the index.
+    """
+
     method: str

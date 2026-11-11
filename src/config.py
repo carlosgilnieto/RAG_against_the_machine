@@ -7,3 +7,6 @@ STUDENT_RESULT_PATH = ("data/output/search_results/"
                        "UnansweredQuestions/dataset_code_public.json")
 SEARCH_RESULTS_DIR = "data/output/search_results/UnansweredQuestions"
 ANSWER_RESULTS_DIR = "data/output/search_results_and_answer"
+
+MAX_CONTEXT_TOKENS = 20000
+MAX_SOURCES_CONTEXT = 3

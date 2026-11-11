@@ -299,8 +299,6 @@ Indexing is dominated by parsing and tokenization, not by BM25 fitting. Retrieva
 - **Deterministic generation.** `Qwen/Qwen3-0.6B` is used with greedy decoding (`do_sample=False`), `max_new_tokens=100` and a prompt that instructs the model to answer only from the provided context and to say it does not know otherwise.
 - **Configurable dataset and index paths.** Defaults live in `config.py`, and the dataset commands expose their input and output paths as CLI arguments.
 
-The bonus directions from the subject (semantic embeddings, hybrid retrieval, incremental indexing, caching and a local HTTP API) are natural extensions of this architecture, but they are not part of the mandatory implementation described here.
-
 ## Challenges faced
 
 - **Python chunking without losing code.** A naive line-based splitter breaks functions and classes. Parsing with `ast` preserves structure, but not every statement is reachable through `body`: `orelse`, `handlers` and `finalbody` branches (else/elif, except, finally) require explicit traversal. Some regions of the corpus are therefore not covered by any chunk, which lowers recall on code questions. The next step is to extend the traversal to those fields.
