@@ -9,11 +9,12 @@ ANSWER_CACHE_DIR = "data/cache/answer"
 DATASET_PATH = "data/datasets/AnsweredQuestions/dataset_code_public.json"
 STUDENT_RESULT_PATH = ("data/output/search_results/"
                        "UnansweredQuestions/dataset_code_public.json")
-SEARCH_RESULTS_DIR = "data/output/search_results/UnansweredQuestions"
+SEARCH_RESULTS_DIR = "data/output/search_results"
 ANSWER_RESULTS_DIR = "data/output/search_results_and_answer"
 
 MAX_CTXT_TOKENS = 20000
 MAX_SRCS_CTXT = 3
+EVAL_KS = [1, 2, 3, 4, 5, 10]
 
 MODEL_NAME = "Qwen/Qwen3-0.6B"
 PROMPT_VERSION = 1

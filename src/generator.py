@@ -1,15 +1,13 @@
 import torch
 
-from tqdm import tqdm
 from typing import List, Any
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
 from src.data_models import (MinimalSearchResults,
-                             MinimalAnswer,
                              MinimalSource)
 from src.errors import RagError
 
-from src.config import (MAX_CTXT_TOKENS)
+from src.config import MAX_CTXT_TOKENS
 
 
 class Generator():
@@ -103,37 +101,6 @@ class Generator():
                       f"{model_inputs.input_ids.shape[1]}/"
                       f"{self.model.config.max_position_embeddings}")
         return content
-
-    def generate_answers(
-            self,
-            queries: List[MinimalSearchResults]
-            ) -> List[MinimalAnswer]:
-        """
-        Generate answers for a batch of search results.
-
-        Each query is processed independently. If generation fails
-        for a query, an error message is stored as its answer
-        instead of aborting the whole batch.
-
-        Args:
-            queries: Search results to answer.
-
-        Returns:
-            One answer per query, in the same order as ``queries``.
-        """
-        answer_results: List[MinimalAnswer] = []
-        for query in tqdm(queries, desc="Generating answers"):
-            try:
-                answer_results.append(self.generate_answer(query))
-            except RagError as e:
-                answer_results.append(
-                    MinimalAnswer(question_id=query.question_id,
-                                  question=query.question,
-                                  retrieved_sources=query.retrieved_sources,
-                                  answer=("Something wrong happend when try "
-                                          f"to answer the question. ({e})")))
-        return [self.generate_answer(query)
-                for query in tqdm(queries, desc="Generating answers")]
 
     def read_source(self, source: MinimalSource) -> str:
         """

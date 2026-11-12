@@ -78,7 +78,7 @@ def make_answer_key(question: str,
 
 def read_cache(
         key: str,
-        cache_dir: str,
+        cache_dir: Path,
         model: M,
         ) -> Optional[M]:
     """
@@ -86,15 +86,14 @@ def read_cache(
 
     Args:
         key: Cache key identifying the entry.
-        cache_dir: Directory containing the cache files.
+        cache_dir: Path to the directory containing the cache files.
         model: Pydantic model class used to validate the entry.
 
     Returns:
         The cached model, or ``None`` if the entry is missing or
         invalid.
     """
-    directory = Path(cache_dir)
-    file_path = directory / (key + ".json")
+    file_path = cache_dir / (key + ".json")
     try:
         return read_model(file_path, model)
     except RagError:
@@ -102,26 +101,25 @@ def read_cache(
 
 
 def write_cache(key: str,
-                cache_dir: str,
+                cache_dir: Path,
                 model: M) -> bool:
     """
     Write a model to the cache using an atomic replace.
 
     Args:
         key: Cache key identifying the entry.
-        cache_dir: Directory containing the cache files.
+        cache_dir: Path to the directory containing the cache files.
         model: Pydantic model instance to cache.
 
     Returns:
         ``True`` if the entry was written, ``False`` otherwise.
     """
-    directory = Path(cache_dir)
-    temp_path = directory / (key + ".tmp")
-    final_path = directory / (key + ".json")
+    temp_path = cache_dir / (key + ".tmp")
+    final_path = cache_dir / (key + ".json")
     try:
-        directory.mkdir(parents=True, exist_ok=True)
+        cache_dir.mkdir(parents=True, exist_ok=True)
         write_model(model,
-                    directory,
+                    cache_dir,
                     temp_path.name)
         temp_path.replace(final_path)
         return True
