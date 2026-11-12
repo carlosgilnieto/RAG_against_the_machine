@@ -1,3 +1,5 @@
+import uuid
+
 
 from pathlib import Path
 from typing import List, Dict, Type
@@ -50,7 +52,10 @@ def build_index(chunks: List[Chunk],
     indexer.save(output_dir)
 
     write_model(source_file, output_dir, "sources.json")
-    write_model(IndexMeta(method=method), output_dir, "meta.json")
+    write_model(IndexMeta(method=method,
+                          num_chunks=len(chunks),
+                          fingerprint=str(uuid.uuid4())),
+                output_dir, "meta.json")
 
 
 def load_index(data_dir: Path) -> Retriever:
@@ -69,11 +74,11 @@ def load_index(data_dir: Path) -> Retriever:
     """
     index_meta = read_model(data_dir / "meta.json", IndexMeta)
     source_file = read_model(data_dir / "sources.json", SourceFile)
-
     try:
         indexer = INDEXERS[index_meta.method].load(data_dir)
     except KeyError:
         raise RagError("Invalid index_mode only: TF-IDF or BM25")
     except RagError as e:
         raise RagError(f"{e}. Rebuild the index with the 'index' command")
+
     return Retriever(indexer, source_file.sources)

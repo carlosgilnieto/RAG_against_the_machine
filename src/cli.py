@@ -2,34 +2,35 @@ import time
 from fire.core import FireError
 
 from pathlib import Path
-from typing import List, Dict
+from typing import List, Dict, Optional
 
+# region src imports
+from src.errors import RagError
 from src.data_models import (MinimalAnswer,
                              MinimalSearchResults,
                              UnansweredQuestion,
                              StudentSearchResults,
                              StudentSearchResultsAndAnswer,
                              RagDataset,
-                             Chunk)
-
-from src.errors import RagError
+                             Chunk,
+                             IndexMeta)
 from src.config import (RAW_DATA_DIR,
                         INDEX_DIR,
+                        CACHE_DIR,
                         RESULTS_DIR,
                         DATASET_PATH,
                         STUDENT_RESULT_PATH,
                         SEARCH_RESULTS_DIR,
                         ANSWER_RESULTS_DIR,
-                        MAX_SRCS_CTXT)
+                        MAX_SRCS_CTXT,
+                        MODEL_NAME,
+                        PROMPT_VERSION)
 from src.files_io import (search_files,
                           get_queries,
                           write_model,
                           read_model,
                           _validate_ground_truth)
-from src.index_store import build_index, load_index
-from src.chunking import make_chunks
-from src.evaluation import recall, get_results_id_map
-from src.generator import Generator
+# endregion
 
 
 class Cli:
@@ -65,6 +66,8 @@ class Cli:
             FireError: If a validation step or the indexing process
                 fails.
         """
+        from src.chunking import make_chunks
+        from src.index_store import build_index
 
         try:
             max_chunk_size = _validate_int(max_chunk_size, "max_chunk_size",
@@ -87,15 +90,24 @@ class Cli:
     def search(self,
                question: str,
                k: int = 10,
-               index_dir: str = INDEX_DIR) -> MinimalSearchResults:
+               index_dir: str = INDEX_DIR,
+               no_cache: bool = False,
+               cache_dir: str = CACHE_DIR,
+               debug: bool = False) -> MinimalSearchResults:
         """
         Return the top-k sources for a single query.
+
+        Results are read from the search cache when caching is
+        enabled and a valid index fingerprint is available.
 
         Args:
             question: Natural-language query to search for.
             k: Number of sources to retrieve. Must be between 1 and
-                the number of indexed sources.
+                the number of indexed chunks.
             index_dir: Directory containing the persisted index.
+            no_cache: If ``True``, bypass the search cache.
+            cache_dir: Root directory used for cache files.
+            debug: If ``True``, print timing information.
 
         Returns:
             A ``MinimalSearchResults`` object with the question and
@@ -105,29 +117,77 @@ class Cli:
             FireError: If the arguments are invalid or the index
                 cannot be loaded.
         """
+        from src.index_store import load_index
+
+        from src.cache import (make_search_key,
+                               read_cache,
+                               write_cache)
+
+        from src.data_models import SourceFile
+
         try:
             _validate_int(k, "k", min_value=1)
-
+            _validate_dir(cache_dir, True)
             question = _validate_question(question)
             question = _validate_str(question, "question")
 
-            retriever = load_index(_validate_dir(index_dir))
+            meta = read_model(_validate_file(index_dir + "/meta.json"),
+                              IndexMeta)
+            if meta.num_chunks > 0:
+                _validate_int(k, "k",
+                              min_value=1, max_value=meta.num_chunks)
 
-            _validate_int(k, "k",
-                          1, len(retriever.sources))
+            use_cache = (not no_cache
+                         and meta.fingerprint != ""
+                         and meta.num_chunks > 0)
+
+            key = (make_search_key(question, k, meta.method, meta.fingerprint)
+                   if use_cache
+                   else "")
+
+            t0 = time.perf_counter()
+            cached: Optional[SourceFile] = (read_cache(key,
+                                                       cache_dir + "/search",
+                                                       SourceFile)
+                                            if use_cache
+                                            else None)
+
+            if cached is not None:
+                sources = cached.sources
+                print("Cache hit")
+            else:
+                retriever = load_index(_validate_dir(index_dir))
+                _validate_int(k, "k",
+                              min_value=1, max_value=len(retriever.sources))
+                sources = retriever.search(query=question, k=k)
+                if use_cache:
+                    write_cache(key,
+                                cache_dir + "/search",
+                                SourceFile(sources=sources))
+                print("Cache miss"
+                      if use_cache
+                      else "Cache off")
+            t1 = time.perf_counter()
 
         except RagError as e:
             raise FireError(str(e))
 
         pending_q: UnansweredQuestion = UnansweredQuestion(question=question)
-        question_srcs = retriever.search(query=question, k=k)
         result = MinimalSearchResults(question_id=pending_q.question_id,
                                       question=pending_q.question,
-                                      retrieved_sources=question_srcs)
+                                      retrieved_sources=sources)
+        t2 = time.perf_counter()
+
+        if debug:
+            print(f"Time Indexload: {(t1 - t0) * 1000:.2f} ms")
+            print(f"Time Search: {(t2 - t1) * 1000:.2f} ms")
+            # for src in result.retrieved_sources:
+            #     print(src)
+
         return result
 
     def search_dataset(self,
-                       dataset_path: str = DATASET_PATH,
+                       dataset_path: str,
                        k: int = 10,
                        save_directory: str = SEARCH_RESULTS_DIR,
                        index_dir: str = INDEX_DIR
@@ -151,8 +211,10 @@ class Cli:
             FireError: If the arguments are invalid, the index cannot
                 be loaded, or the results cannot be written.
         """
+        from src.index_store import load_index
 
         try:
+            start = time.perf_counter()
             k = _validate_int(k, "k", min_value=1)
             new_dataset_path: Path = _validate_file(dataset_path)
             index_path = _validate_dir(index_dir)
@@ -186,11 +248,14 @@ class Cli:
                 save_dir,
                 new_dataset_path.name
             )
+            end = time.perf_counter()
+
         except RagError as e:
             raise FireError(str(e))
-
-        print("Saved 'student_search_results' to "
-              f"{save_dir / new_dataset_path.name}")
+        else:
+            print("Saved 'student_search_results' to "
+                  f"{save_dir / new_dataset_path.name}"
+                  f" in {(end - start):.2f}s")
 
     def evaluate(self,
                  student_search_results_path: str = STUDENT_RESULT_PATH,
@@ -210,6 +275,8 @@ class Cli:
             FireError: If the files are invalid or the ground truth
                 cannot be validated.
         """
+        from src.evaluation import recall, get_results_id_map
+
         try:
             student_rs = read_model(
                 _validate_file(student_search_results_path),
@@ -242,45 +309,103 @@ class Cli:
     def answer(self,
                question: str,
                k: int = 10,
-               index_dir: str = INDEX_DIR,
-               use_srcs: int = MAX_SRCS_CTXT) -> MinimalAnswer:
+               max_src: int = MAX_SRCS_CTXT,
+               no_cache: bool = False,
+               cache_dir: str = CACHE_DIR,
+               model_name: str = MODEL_NAME,
+               index_dir: str = INDEX_DIR) -> str:
         """
         Generate an answer for a single question.
 
+        Retrieves sources for the question, generates an answer with
+        the selected model, and writes the result to
+        ``RESULTS_DIR/answer.json``. Answers are read from the answer
+        cache when caching is enabled.
+
         Args:
             question: Natural-language question to answer.
-            k: Number of sources to retrieve and use as context.
+            k: Number of sources to retrieve.
+            max_src: Maximum number of retrieved sources sent to the
+                model as context.
+            no_cache: If ``True``, bypass the answer cache.
+            cache_dir: Root directory used for cache files.
+            model_name: Hugging Face model identifier to use.
             index_dir: Directory containing the persisted index.
-            use_srcs: Maximum number of retrieved sources sent to the
-                model as context. Defaults to ``MAX_SRCS_CTXT``.
 
         Returns:
-            A MinimalAnswer object with the generated answer.
+            The generated answer prefixed with ``"Answer: "``.
 
         Raises:
             FireError: If the arguments are invalid or the answer
                 cannot be generated.
         """
+        from src.cache import (make_answer_key,
+                               read_cache,
+                               write_cache)
+        from src.data_models import CacheAnswer
+
         try:
-            start = time.perf_counter()
-            question = _validate_question(question)
-            k = _validate_int(k, "k", min_value=1)
-            use_srcs = _validate_int(use_srcs, "use_srcs",
-                                     min_value=1, max_value=k)
+            _validate_int(k, "k", min_value=1)
             _validate_dir(index_dir)
+            _validate_dir(cache_dir, True)
+            question = _validate_question(question)
+            question = _validate_str(question, "question")
 
-            result = self.search(question, k, index_dir)
-            max_src = (use_srcs
-                       if k >= use_srcs
-                       else
-                       k)
-            answer_result = (Generator(max_src=max_src).
-                             generate_answer(result, True))
+            search_result = self.search(question, k, index_dir,
+                                        no_cache, cache_dir,
+                                        debug=True)
 
-            write_model(answer_result, Path(RESULTS_DIR), "answer.json")
-            end = time.perf_counter()
-            print(f"Time: {end-start:2f}s")
-            return answer_result
+            max_src = _validate_int(max_src, "max_src",
+                                    min_value=1, max_value=k)
+
+            meta = read_model(_validate_file(index_dir + "/meta.json"),
+                              IndexMeta)
+
+            use_cache = (not no_cache
+                         and meta.fingerprint != ""
+                         and meta.num_chunks > 0)
+            print("Use cache:", use_cache)
+
+            key = (make_answer_key(question, search_result.retrieved_sources,
+                                   max_src, model_name, PROMPT_VERSION)
+                   if use_cache
+                   else "")
+
+            t0 = time.perf_counter()
+            cached: Optional[CacheAnswer] = (read_cache(key,
+                                                        cache_dir + "/answer",
+                                                        CacheAnswer)
+                                             if use_cache
+                                             else None)
+
+            if cached is not None:
+                answer = cached.answer
+                print("Answer cache hit")
+            else:
+                from src.generator import Generator
+                answer = (Generator(max_src=max_src,
+                                    model_name=model_name).
+                          generate_answer(search_result))
+
+                if use_cache:
+                    write_cache(key,
+                                cache_dir + "/answer",
+                                CacheAnswer(answer=answer))
+                print("Answer cache miss"
+                      if use_cache
+                      else "Answer cache off")
+            t1 = time.perf_counter()
+
+            result = MinimalAnswer(question_id=search_result.question_id,
+                                   question=search_result.question,
+                                   retrieved_sources=(search_result.
+                                                      retrieved_sources),
+                                   answer=answer)
+
+            write_model(result, Path(RESULTS_DIR), "answer.json")
+
+            print(f"Time Answer: {(t1 - t0) * 1000:.2f} ms")
+            return f"Answer: {answer}"
         except RagError as e:
             raise FireError(str(e))
 
@@ -311,6 +436,7 @@ class Cli:
             FireError: If the input file is invalid or the answers
                 cannot be written.
         """
+        from src.generator import Generator
         try:
             student_rs_path = _validate_file(student_search_results_path)
             student_rs = read_model(student_rs_path,
@@ -331,6 +457,29 @@ class Cli:
                 student_rs_path.name)
         except RagError as e:
             raise FireError(str(e))
+
+    def clear_cache(self, cache_dir: str = CACHE_DIR) -> None:
+        """
+        Remove cached search and answer files.
+
+        Args:
+            cache_dir: Root directory of the cache to clear.
+
+        Returns:
+            None. The number of removed entries is printed.
+
+        Raises:
+            FireError: If ``cache_dir`` is not a non-empty string.
+        """
+        from src.cache import clear_cache
+
+        try:
+            _validate_str(cache_dir, "cache_dir")
+            rm_files = clear_cache(cache_dir=cache_dir)
+        except RagError as e:
+            raise FireError(str(e))
+
+        print(f"Cache cleared: {rm_files} entries removed")
 
 
 def _validate_int(value: object, name: str,

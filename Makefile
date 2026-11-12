@@ -95,6 +95,7 @@ clean-all: clean clean-files clean-venv
 clean-files:
 	-@rm -rf data/output
 	-@rm -rf data/processed
+	-@rm -rf data/cache
 	@echo "$(OK)Deleted directories$(RESET)"
 
 clean-uv-cache:

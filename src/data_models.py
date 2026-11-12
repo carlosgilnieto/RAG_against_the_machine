@@ -28,14 +28,11 @@ class MinimalSource(BaseModel):
         Return a human-readable representation of the source.
 
         Returns:
-            A multi-line string with the source path and character
-            range.
+            A string with the source path followed by its character
+            range in ``[start:end]`` form.
         """
-        return ("{\n"
-                f"  file_path: {self.file_path}\n"
-                f"  first_char_index: {self.first_character_index}\n"
-                f"  last_char_index: {self.last_character_index}\n"
-                "}\n")
+        return (f"{self.file_path} "
+                f"[{self.first_character_index}:{self.last_character_index}]")
 
 
 class UnansweredQuestion(BaseModel):
@@ -148,6 +145,17 @@ class SourceFile(BaseModel):
     sources: List[MinimalSource]
 
 
+class CacheAnswer(BaseModel):
+    """
+    Represent a cached answer.
+
+    Attributes:
+        answer: Answer text stored in the cache.
+    """
+
+    answer: str
+
+
 class Chunk(BaseModel):
     """
     Represent a text chunk extracted from a corpus file.
@@ -186,6 +194,11 @@ class IndexMeta(BaseModel):
 
     Attributes:
         method: Retrieval method used to build the index.
+        num_chunks: Number of chunks stored in the index.
+        fingerprint: Unique identifier of the index build, used to
+            invalidate cached results.
     """
 
     method: str
+    num_chunks: int
+    fingerprint: str = ""
