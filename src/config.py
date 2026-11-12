@@ -13,7 +13,7 @@ SEARCH_RESULTS_DIR = "data/output/search_results/UnansweredQuestions"
 ANSWER_RESULTS_DIR = "data/output/search_results_and_answer"
 
 MAX_CTXT_TOKENS = 20000
-MAX_SRCS_CTXT = 5
+MAX_SRCS_CTXT = 3
 
 MODEL_NAME = "Qwen/Qwen3-0.6B"
 PROMPT_VERSION = 1

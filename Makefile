@@ -96,7 +96,7 @@ clean-files:
 	-@rm -rf data/output
 	-@rm -rf data/processed
 	-@rm -rf data/cache
-	@echo "$(OK)Deleted directories$(RESET)"
+	@echo "$(OK)Deleted data directories$(RESET)"
 
 clean-uv-cache:
 	@echo "$(WARNING)Deleting uv cache$(RESET)"

@@ -6,10 +6,8 @@ from pathlib import Path
 
 
 from src.errors import RagError
-from src.data_models import (MinimalSource,
-                             SourceFile,
-                             CacheAnswer)
-from src.config import SEARCH_CACHE_DIR
+from src.data_models import MinimalSource
+from src.config import CACHE_DIR
 from src.files_io import write_model, read_model, M
 
 cache_files = re.compile(r"^[0-9a-f]{64}\.(json|tmp)$")
@@ -68,7 +66,12 @@ def make_answer_key(question: str,
     Returns:
         A SHA-256 hexadecimal key derived from the arguments.
     """
-    text = (f"{normalize_question(question)}|{max_src}"
+    sources_text = "|".join(
+        f"{source.file_path}:{source.first_character_index}:"
+        f"{source.last_character_index}"
+        for source in sources
+    )
+    text = (f"{normalize_question(question)}|{sources_text}|{max_src}"
             f"|{model_name}|{prompt_version}")
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -130,7 +133,7 @@ def write_cache(key: str,
         return False
 
 
-def clear_cache(cache_dir: str = SEARCH_CACHE_DIR) -> int:
+def clear_cache(cache_dir: str = CACHE_DIR) -> int:
     """
     Remove cached JSON and temporary files from a directory.
 
@@ -144,7 +147,8 @@ def clear_cache(cache_dir: str = SEARCH_CACHE_DIR) -> int:
     files_remove: int = 0
 
     try:
-        files = list(directory.rglob("*.json")) + list(directory.rglob("*.tmp"))
+        files = (list(directory.rglob("*.json"))
+                 + list(directory.rglob("*.tmp")))
     except OSError:
         return 0
 

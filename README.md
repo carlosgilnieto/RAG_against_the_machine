@@ -11,7 +11,8 @@ This project builds that pipeline for the vLLM 0.10.1 codebase. Given a natural-
 - indexes the Python source files and the Markdown documentation;
 - retrieves the most relevant snippets, pointing back to the exact file and character range;
 - generates an answer with `Qwen/Qwen3-0.6B`, using only the retrieved context;
-- measures retrieval quality with recall@k.
+- measures retrieval quality with recall@k;
+- caches search and answer results on disk, so repeated questions do not rebuild the index or reload the model.
 
 The whole pipeline is designed to run on a CPU-only machine. The mandatory targets are:
 
@@ -19,7 +20,7 @@ The whole pipeline is designed to run on a CPU-only machine. The mandatory targe
 - retrieving sources for 200 questions in at most 90 seconds;
 - recall@5 of at least 80% on documentation questions and 50% on code questions.
 
-The system exposes a CLI built with Python Fire. The commands are `index`, `search`, `search_dataset`, `answer`, `answer_dataset` and `evaluate`. The dataset commands write JSON files that follow the Pydantic models required by the subject; the single-query commands print their result or write a single JSON file.
+The system exposes a CLI built with Python Fire. The commands are `index`, `search`, `search_dataset`, `answer`, `answer_dataset`, `evaluate` and `clear_cache`. The dataset commands write JSON files that follow the Pydantic models required by the subject; the single-query commands print their result or write a single JSON file. The single-query commands use the result cache described below; `clear_cache` removes the cached entries.
 
 ## Instructions
 
@@ -48,6 +49,9 @@ data/
 │   ├── UnansweredQuestions/  # questions without ground truth
 │   └── AnsweredQuestions/    # questions with ground-truth sources
 ├── processed/                # generated index: sources.json, meta.json, bm25/ or tfidf.pkl
+├── cache/                    # cached single-query results (bonus 4)
+│   ├── search/               # cached search results
+│   └── answer/               # cached answers
 └── output/
     ├── search_results/               # StudentSearchResults JSON files
     └── search_results_and_answer/    # StudentSearchResultsAndAnswer JSON files
@@ -127,6 +131,34 @@ uv run python -m src evaluate \
 
 The command prints recall@5 against the ground-truth dataset. It is meant for local iteration; the official score is computed by the provided moulinette, which the project never imports or calls.
 
+### Caching
+
+The single-query `search` and `answer` commands cache their results under `data/cache/` (bonus 4). The dataset commands (`search_dataset` and `answer_dataset`) keep using batch retrieval and batch generation and are not cached.
+
+```sh
+# First run: cache miss, index is loaded and searched.
+uv run python -m src search "How does vLLM handle prefix caching?" --k 10
+
+# Second run: cache hit, the index is not loaded.
+uv run python -m src search "How does vLLM handle prefix caching?" --k 10
+
+# Answers are cached separately; a hit does not load the model.
+uv run python -m src answer "How does vLLM handle prefix caching?" --k 10
+uv run python -m src answer "How does vLLM handle prefix caching?" --k 10
+
+# Remove every cached entry.
+uv run python -m src clear_cache
+```
+
+Both commands accept `--no_cache` to bypass the cache for that run and `--cache_dir` to change the root directory (default `data/cache`). `search` stores entries in `data/cache/search/` and `answer` stores them in `data/cache/answer/`. A missing, unreadable or schema-invalid entry is treated as a cache miss, and entries are written atomically: the JSON is written to a temporary `.tmp` file and then renamed, so a crash cannot leave a partial entry.
+
+Cache keys are SHA-256 hashes:
+
+- Search keys include the normalized question, `k`, the index method and the index fingerprint from `meta.json`. Rebuilding the index generates a new fingerprint, so old search entries are no longer used.
+- Answer keys include the normalized question, the ordered retrieved sources (file path and character span), the number of sources sent to the model, the model name and the prompt version (`PROMPT_VERSION` in `config.py`).
+
+The model runs with greedy decoding (`do_sample=False`), so it is deterministic. The key includes everything that influences the output, including a prompt version. Serving from the cache is therefore equivalent to regenerating, but without loading the model.
+
 ### Makefile shortcuts
 
 | Target | What it does |
@@ -142,7 +174,7 @@ The command prints recall@5 against the ground-truth dataset. It is meant for lo
 | `make search` | Run a single query (`QUESTION`) and print the top-`K` sources. |
 | `make search-dataset` | Run retrieval over the public docs and code datasets. |
 | `make evaluate` | Search both datasets and compute recall@5 against the answered datasets. |
-| `make clean-files` | Remove `data/output/` and `data/processed/`. |
+| `make clean-files` | Remove `data/output/`, `data/processed/` and `data/cache/`. |
 
 Any target can be overridden, for example:
 
@@ -169,6 +201,7 @@ The pipeline is split into small modules under `src/`, each with a single respon
 | `config.py` | Default paths for the corpus, index, datasets and outputs. |
 | `data_models.py` | Pydantic models for questions, sources, search results, answers and internal index data. |
 | `files_io.py` | Discovers `.py`, `.md` and `.txt` files, reads and writes Pydantic models as JSON, validates datasets. |
+| `cache.py` | Builds deterministic cache keys, reads and writes validated JSON cache entries and clears the cache. |
 | `chunking.py` | Splits files into chunks with the Python AST or the Markdown header tree. |
 | `indexer.py` | Lexical indexers: `Bm25` (default) and `TfIdf`, plus identifier expansion. |
 | `index_store.py` | Builds and loads the index (`bm25/` or `tfidf.pkl`, `sources.json`, `meta.json`). |
@@ -198,6 +231,8 @@ data/raw/vllm-0.10.1/  (vllm/*.py, docs/*.md, top-level *.md/*.txt)
         │
         └──►  generator.Generator  ──►  MinimalAnswer / StudentSearchResultsAndAnswer JSON
 ```
+
+Single-query `search` consults `cache.py` before loading the retriever, and single-query `answer` consults it again before importing and loading the generator. The dataset commands bypass these caches.
 
 Each chunk stores its source file path and the first/last character offsets, so retrieved results point back to the exact region of the original file. The index stores the source spans and the lexical structures; it does not write a second copy of the corpus to disk.
 
@@ -265,6 +300,19 @@ The `Retriever` translates chunk indices into `MinimalSource` objects and suppor
 
 Recall is computed by `src/evaluation.py`. A retrieved source counts as correct when it points to the same file as a ground-truth source and their character ranges overlap with IoU ≥ 0.05. The score of a question is the fraction of its ground-truth sources found in the top-k, and the final recall is the mean over all questions.
 
+## Caching (bonus 4)
+
+Search and answer results are cached independently, so a repeated question can be served without repeating the expensive work. Cache files are JSON documents named after their SHA-256 key; they are validated with the same Pydantic models used elsewhere and are written atomically through a `.tmp` file.
+
+- **Search cache.** `search` computes a key from the normalized question, `k`, the index method and the index fingerprint. On a hit, it reads `data/cache/search/<key>.json` and returns the stored `SourceFile` without calling `load_index`, so the index is never loaded. On a miss it loads the index, runs retrieval and writes the entry.
+- **Answer cache.** `answer` first calls the cache-aware `search`, then computes a key from the normalized question, the ordered retrieved sources (file path and character range), `max_src`, the model name and `PROMPT_VERSION`. On a hit it reads `data/cache/answer/<key>.json` and returns the stored `CacheAnswer` without importing or instantiating `Generator`, so the model is never loaded. On a miss it generates the answer and writes the entry.
+
+The model runs with greedy decoding (`do_sample=False`), so it is deterministic. The key includes everything that influences the output, including a prompt version. Serving from the cache is therefore equivalent to regenerating, but without loading the model.
+
+Invalidation follows from the key contents. A rebuilt index gets a new fingerprint, which invalidates search entries; an answer key also changes when the retrieved spans, the number of context sources, the model or the prompt version changes. Changing the prompt template therefore requires incrementing `PROMPT_VERSION`. Corrupt, incomplete or schema-invalid cache files are ignored and treated as misses. The cache can be bypassed with `--no_cache`, moved with `--cache_dir`, and cleared with the `clear_cache` command or `make clean-files`. The dataset commands do not use these caches.
+
+The index itself is already persisted under `data/processed/` and reused by `load_index`, so a cold start never re-chunks or re-fits the corpus. The bonus cache adds a second layer for repeated single queries: a warm search skips even loading the index, and a warm answer skips model loading and generation.
+
 ## Performance analysis
 
 The measurements below were taken on the development machine with the default `BM25` indexer, `max_chunk_size=2000` and `k=10`, using the public datasets. Absolute times depend on the hardware.
@@ -288,8 +336,11 @@ With the same chunks, TF-IDF reached 0.83 recall@5 on documentation and 0.62 on 
 | Batch retrieval, 100 documentation questions | ~3.8 s wall time | ≤ 90 s for 200 questions |
 | Batch retrieval, 99 code questions | ~3.4 s wall time | ≤ 90 s for 200 questions |
 | Answer generation, 3 sources by default | ~15 s including model load | — |
+| Cached single-query search (warm cache) | ~0.7 s wall time | — |
 
 Indexing is dominated by parsing and tokenization, not by BM25 fitting. Retrieval is fast because the index is kept in memory and batch tokenization is vectorized; the measured wall time includes Python startup, so the retrieval computation itself is smaller. Generation is the slowest stage and scales with the number of sources placed in the prompt. `answer_dataset` reuses one `Generator` instance for the whole file, so the model is loaded once per run.
+
+With a warm cache, a repeated single-query search does not load the index at all, and a repeated answer does not import or load the model. The measured warm search is about 0.7 s of wall time, most of which is Python and CLI startup. Dataset runs are not affected because they intentionally bypass the per-query cache.
 
 ## Design decisions
 
@@ -304,6 +355,7 @@ Indexing is dominated by parsing and tokenization, not by BM25 fitting. Retrieva
 - **File path and context in the indexed text.** Including the file path and the class/function or heading chain gives the retriever extra terms that are often present in the question, without changing the stored character spans.
 - **Pydantic models that mirror the subject.** The JSON schemas for questions, sources, search results and answers are defined once in `data_models.py` and validated on read and write. Internal models (`Chunk`, `SourceFile`, `IndexMeta`) are kept separate from the exchange models.
 - **Deterministic generation with a bounded prompt.** `Qwen/Qwen3-0.6B` is used with greedy decoding (`do_sample=False`), `max_new_tokens=250` and a prompt that instructs the model to answer only from the provided context and to say it does not know otherwise. The prompt is kept bounded twice: only `--use_srcs` retrieved sources are included (3 by default), and the context is cut off at `MAX_CTXT_TOKENS` (20,000) tokens. This keeps generation fast and avoids overflowing the model context window, while the JSON output still lists every retrieved source.
+- **SHA-256 result cache with explicit invalidation.** Because generation is greedy and deterministic, a cached answer is equivalent to regenerating it. Search entries are keyed by the index fingerprint, so rebuilding the index invalidates them; answer entries include the actual source spans and the prompt version, so a change in context or prompt invalidates them. Writes use a temporary file and atomic rename, and invalid entries are treated as misses, so the cache cannot corrupt a run.
 - **Configurable dataset and index paths.** Defaults live in `config.py`, and the dataset commands expose their input and output paths as CLI arguments.
 
 ## Challenges faced
@@ -313,6 +365,7 @@ Indexing is dominated by parsing and tokenization, not by BM25 fitting. Retrieva
 - **Non-ASCII offsets.** Python's AST reports columns as UTF-8 byte offsets. In files with accents or other multibyte characters, using them directly as character indices shifts every span on that line. Converting byte columns to character columns fixed the mismatch.
 - **Recall on code is harder than on documentation.** Code questions often target a few lines inside a large function, so the IoU threshold and chunk size interact strongly. Changing the chunk size moves the trade-off: larger chunks preserve more context but can dilute code precision. BM25 with identifier expansion performed better than plain TF-IDF on code (0.79 vs 0.62 recall@5).
 - **Generation latency and memory.** Prompting with many sources takes longer than prompting with one, and the model is loaded in `float32`. Generation is therefore limited to the `--use_srcs` best sources (3 by default) and a 20,000-token context budget; raising `--use_srcs` trades speed for more context. The remaining retrieved sources are still written to the JSON but are not sent to the model. `answer_dataset` reuses one `Generator` instance for the whole file, so the model is loaded once, and `HF_HOME` can be set in `.env` to keep the cache outside the home directory.
+- **Cache correctness and invalidation.** A naive cache keyed only by the question would return stale answers after an index rebuild or a prompt change. The search key therefore includes the index fingerprint and the answer key includes the retrieved source spans, the model and `PROMPT_VERSION`. Writes go through a temporary file and atomic rename, and malformed entries are ignored, so an interrupted write or a corrupted file only causes a cache miss. The dataset commands are left uncached because their cost is dominated by one model load shared across many questions, not by repeated single queries.
 
 
 ## Example usage
@@ -394,6 +447,29 @@ uv run python -m src answer_dataset \
 ```
 
 This writes a `StudentSearchResultsAndAnswer` JSON file named after the input file.
+
+### 7. Reuse cached results
+
+The single-query commands cache their results. Running the same query twice prints `Cache miss` and then `Cache hit`; the second `search` run does not load the index:
+
+```sh
+uv run python -m src search "How does vLLM handle prefix caching?" --k 10
+uv run python -m src search "How does vLLM handle prefix caching?" --k 10
+```
+
+The same applies to answers, where a hit prints `Answer cache hit` and does not load the model:
+
+```sh
+uv run python -m src answer "How does vLLM handle prefix caching?" --k 10
+uv run python -m src answer "How does vLLM handle prefix caching?" --k 10
+```
+
+Use `--no_cache` to force a fresh run and `clear_cache` to remove every entry:
+
+```sh
+uv run python -m src search "How does vLLM handle prefix caching?" --k 10 --no_cache
+uv run python -m src clear_cache
+```
 
 The search output follows the `StudentSearchResults` model:
 
