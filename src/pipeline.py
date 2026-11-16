@@ -26,6 +26,8 @@ from src.cache import (make_search_key,
 
 from src.validation import (_validate_int)
 
+from src.retriever import Retriever
+
 
 def run_index(max_chunk_size: int,
               data_path: Path,
@@ -63,8 +65,8 @@ def run_index(max_chunk_size: int,
 
 def run_search(question: str,
                k: int,
+               retriever: Retriever,
                save_dir: Path,
-               index_path: Path,
                no_cache: bool,
                cache_path: Path,
                meta: IndexMeta) -> Tuple[MinimalSearchResults,
@@ -91,7 +93,6 @@ def run_search(question: str,
     Raises:
         RagError: If the index cannot be loaded or ``k`` is invalid.
     """
-    from src.index_store import load_index
     from src.data_models import SourceFile
 
     use_cache = (not no_cache
@@ -112,7 +113,6 @@ def run_search(question: str,
         sources = cached.sources
         cache_msg = "Hit"
     else:
-        retriever = load_index(index_path)
         _validate_int(k, "k",
                       min_value=1, max_value=len(retriever.sources))
         sources = retriever.search(query=question, k=k)

@@ -108,27 +108,30 @@ class Cli:
                 fails.
         """
         from src.pipeline import run_search
+        from src.index_store import load_index
         try:
-            index_path = _validate_dir(index_dir)
-            save_dir = _validate_dir(save_dir, True)
+            question = _validate_question(question)
+            question = _validate_str(question, "question")
+
             meta = read_model(_validate_file(index_dir + "/meta.json"),
                               IndexMeta)
             if meta.num_chunks > 0:
                 _validate_int(k, "k",
                               min_value=1, max_value=meta.num_chunks)
 
+            index_path = _validate_dir(index_dir)
+            save_dir = _validate_dir(save_dir, True)
             cache_path = (_validate_dir(str(Path(cache_dir) / "search"),
                                         True)
                           if not no_cache
                           else "")
-            question = _validate_question(question)
-            question = _validate_str(question, "question")
 
             t0 = time.perf_counter()
+            retriever = load_index(index_path)
             sources, msg = run_search(question=question,
                                       k=k,
+                                      retriever=retriever,
                                       save_dir=save_dir,
-                                      index_path=index_path,
                                       meta=meta,
                                       no_cache=no_cache,
                                       cache_path=cache_path)
@@ -393,7 +396,7 @@ def time_format(title: str, t0: int, t1: int) -> str:
         time.
     """
     elapsed = t1 - t0
-    if elapsed < 0.001:
+    if elapsed < 0.1:
         value = f"{elapsed * 1000:2f}ms"
     elif elapsed < 60:
         value = f"{elapsed:.2f}s"
