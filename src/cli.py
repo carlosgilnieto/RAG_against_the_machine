@@ -357,6 +357,40 @@ class Cli:
         except RagError as e:
             raise FireError(str(e))
 
+    def open_server(self,
+                    port: int=8000,
+                    index_dir: str=INDEX_DIR) -> None:
+        from src.server import HTTPServer, RagServer
+        from src.index_store import load_index
+
+
+        try:
+            meta_path = _validate_file(INDEX_DIR + "/meta.json")
+            meta = read_model(meta_path, IndexMeta)
+        except RagError:
+            print("Index miss, make index before")
+            return
+        try:
+            retriever = load_index(Path(INDEX_DIR))
+        except RagError as e:
+            print(str(e))
+            return
+        server_adress = ("127.0.0.1", 8000)
+
+        httpd = HTTPServer(server_adress, RagServer)
+
+        httpd.retriever = retriever
+        httpd.meta = meta
+
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            print("Server Off")
+        finally:
+            httpd.server_close()
+
+
+
     def clear_cache(self, cache_dir: str = CACHE_DIR) -> None:
         """
         Remove cached search and answer files.
