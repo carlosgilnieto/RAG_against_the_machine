@@ -6,11 +6,23 @@ from pathlib import Path
 
 
 from src.errors import RagError
-from src.data_models import MinimalSource
+from src.data_models import MinimalSource, Chunk
 from src.config import CACHE_DIR
 from src.files_io import write_model, read_model, M
 
 cache_files = re.compile(r"^[0-9a-f]{64}\.(json|tmp)$")
+
+
+def get_hash(chunks: List[Chunk], method: str) -> str:
+    hash = hashlib.sha256()
+    hash.update(method.encode())
+    for chunk in chunks:
+        hash.update(b"\x00")
+        hash.update(chunk.text_to_index.encode())
+        src = chunk.source
+        hash.update(f"|{src.file_path}|{src.first_character_index}|"
+                    f"{src.last_character_index}".encode())
+    return hash.hexdigest()
 
 
 def normalize_question(question: str) -> str:

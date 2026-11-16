@@ -8,7 +8,7 @@ from src.errors import RagError
 from src.data_models import (SourceFile,
                              Chunk,
                              IndexMeta)
-
+from src.cache import get_hash
 from src.files_io import write_model, read_model
 from src.indexer import LexicalIndexer, TfIdf, Bm25
 from src.retriever import Retriever
@@ -54,7 +54,7 @@ def build_index(chunks: List[Chunk],
     write_model(source_file, output_dir, "sources.json")
     write_model(IndexMeta(method=method,
                           num_chunks=len(chunks),
-                          fingerprint=str(uuid.uuid4())),
+                          fingerprint=get_hash(chunks, method)),
                 output_dir, "meta.json")
 
 

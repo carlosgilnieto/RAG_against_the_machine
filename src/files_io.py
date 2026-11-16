@@ -39,7 +39,7 @@ def search_files(data_dir: Path) -> List[Path]:
         raise RagError("No files found: Unable to locate "
                        ".py or .md files in data/raw.")
     print(f"Find {len(paths)} files")
-    return paths
+    return sorted(paths)
 
 
 def read_model(path: Path, model: Type[M]) -> M:

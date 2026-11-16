@@ -110,7 +110,7 @@ class Cli:
         from src.pipeline import run_search
         try:
             index_path = _validate_dir(index_dir)
-            save_dir = _validate_dir(save_dir)
+            save_dir = _validate_dir(save_dir, True)
             meta = read_model(_validate_file(index_dir + "/meta.json"),
                               IndexMeta)
             if meta.num_chunks > 0:
