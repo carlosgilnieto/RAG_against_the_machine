@@ -12,11 +12,8 @@ from src.validation import (_validate_file,
                             _validate_int,
                             _validate_str)
 from src.files_io import read_model
-from src.config import (INDEX_DIR,
-                        SEARCH_RESULTS_DIR,
-                        CACHE_DIR)
+from src.config import (INDEX_DIR)
 from src.data_models import (
-    MinimalSearchResults,
     IndexMeta
     )
 
@@ -34,7 +31,7 @@ class RagServer(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         else:
-            self.send_error(404, "Ruta no encontrada")
+            self._send_json_error(404, "Ruta no encontrada")
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
@@ -45,7 +42,7 @@ class RagServer(BaseHTTPRequestHandler):
             try:
                 data = json.loads(raw)
             except json.JSONDecodeError:
-                self.send_error(400, "JSON malformado")
+                self._send_json_error(400, "JSON malformado")
                 return
 
             try:
@@ -67,18 +64,12 @@ class RagServer(BaseHTTPRequestHandler):
                     _validate_int(k, "k",
                                   min_value=1, max_value=meta.num_chunks)
 
-                save_path = _validate_dir(SEARCH_RESULTS_DIR, True)
-                cache_path = _validate_dir(str(Path(CACHE_DIR) / "search"),
-                                           True)
-
-                sources, msg = run_search(question=question,
-                                          k=k,
-                                          meta=meta,
-                                          retriever=retriever,
-                                          save_dir=save_path,
-                                          no_cache=False,
-                                          cache_path=cache_path
-                                          )
+                sources, _ = run_search(question=question,
+                                        k=k,
+                                        meta=meta,
+                                        retriever=retriever,
+                                        no_cache=True,
+                                        )
 
                 body = sources.model_dump_json().encode()
                 self.send_response(200)
@@ -103,29 +94,5 @@ class RagServer(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-
-    try:
-        meta_path = _validate_file(INDEX_DIR + "/meta.json")
-        meta = read_model(meta_path, IndexMeta)
-    except RagError:
-        print("Index miss, make index before")
-        sys.exit(1)
-    try:
-        retriever = load_index(Path(INDEX_DIR))
-    except RagError as e:
-        print(str(e))
-        sys.exit(1)
-
-    server_adress = ("127.0.0.1", 8000)
-
-    httpd = HTTPServer(server_adress, RagServer)
-
-    httpd.retriever = retriever
-    httpd.meta = meta
-
-    try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        print("Server Off")
-    finally:
-        httpd.server_close()
+    from src.cli import open_server
+    open_server()

@@ -66,11 +66,11 @@ def run_index(max_chunk_size: int,
 def run_search(question: str,
                k: int,
                retriever: Retriever,
-               save_dir: Path,
                no_cache: bool,
-               cache_path: Path,
-               meta: IndexMeta) -> Tuple[MinimalSearchResults,
-                                         str]:
+               meta: IndexMeta,
+               cache_path: Optional[Path] = None
+               ) -> Tuple[MinimalSearchResults,
+                          str]:
     """
     Search for a single question and save the result.
 
@@ -127,11 +127,6 @@ def run_search(question: str,
         question=question,
         retrieved_sources=sources
         )
-
-    write_model(StudentSearchResults(search_results=[result],
-                                     k=k),
-                save_dir,
-                "search.json")
 
     return (result, cache_msg)
 
@@ -222,14 +217,13 @@ def run_evaluate(student_search_results_path: Path,
 
 def run_answer(question: str,
                k: int,
-               save_dir: Path,
+               search_results: MinimalSearchResults,
                max_src: int,
+               meta: IndexMeta,
                no_cache: bool,
-               cache_dir: Path,
-               model_name: str,
-               index_dir: Path,
-               meta: IndexMeta) -> Tuple[str,
-                                         Tuple[str, str]]:
+               cache_dir: Optional[Path] = None,
+               model_name: Optional[str] = None
+               ) -> Tuple[MinimalAnswer, str]:
     """
     Generate an answer for a single question and save it.
 
@@ -257,20 +251,11 @@ def run_answer(question: str,
     """
     from src.data_models import CacheAnswer
 
-    sources, search_cache_msg = run_search(question=question,
-                                           k=k,
-                                           save_dir=save_dir,
-                                           index_path=index_dir,
-                                           no_cache=no_cache,
-                                           cache_path=cache_dir / "search",
-                                           meta=meta
-                                           )
-
     use_cache = (not no_cache
                  and meta.fingerprint != ""
                  and meta.num_chunks > 0)
 
-    key = (make_answer_key(question, sources.retrieved_sources,
+    key = (make_answer_key(question, search_results.retrieved_sources,
                            max_src, model_name, PROMPT_VERSION)
            if use_cache
            else "")
@@ -288,7 +273,7 @@ def run_answer(question: str,
         from src.generator import Generator
         answer = (Generator(max_src=max_src,
                             model_name=model_name).
-                  generate_answer(sources))
+                  generate_answer(search_results))
 
         if use_cache:
             write_cache(key,
@@ -296,16 +281,12 @@ def run_answer(question: str,
                         CacheAnswer(answer=answer))
         answer_cache_msg = "Miss" if use_cache else "Off"
 
-    result = MinimalAnswer(question_id=sources.question_id,
-                           question=sources.question,
-                           retrieved_sources=sources.retrieved_sources,
+    result = MinimalAnswer(question_id=search_results.question_id,
+                           question=search_results.question,
+                           retrieved_sources=search_results.retrieved_sources,
                            answer=answer)
 
-    write_model(StudentSearchResultsAndAnswer(search_results=[result],
-                                              k=k),
-                save_dir,
-                "answer.json")
-    return (answer, (search_cache_msg, answer_cache_msg))
+    return (result, answer_cache_msg)
 
 
 def run_answer_dataset(
