@@ -72,26 +72,25 @@ def run_search(question: str,
                ) -> Tuple[MinimalSearchResults,
                           str]:
     """
-    Search for a single question and save the result.
+    Search for a single question.
 
     Uses the search cache when caching is enabled and the index has
-    a valid fingerprint. The result is written to
-    ``save_dir/search.json``.
+    a valid fingerprint.
 
     Args:
         question: Natural-language query to search for.
         k: Number of sources to retrieve.
-        save_dir: Directory where the search result is written.
-        index_path: Directory containing the persisted index.
+        retriever: Retriever backed by the loaded index.
         no_cache: If ``True``, bypass the search cache.
-        cache_path: Directory used for cached search results.
         meta: Metadata of the loaded index.
+        cache_path: Directory used for cached search results.
 
     Returns:
-        A tuple with the search result and the cache status message.
+        A tuple with the search result and the cache status message
+        (``"Hit"``, ``"Miss"``, or ``"Off"``).
 
     Raises:
-        RagError: If the index cannot be loaded or ``k`` is invalid.
+        RagError: If ``k`` is outside the valid range.
     """
     from src.data_models import SourceFile
 
@@ -216,38 +215,32 @@ def run_evaluate(student_search_results_path: Path,
 
 
 def run_answer(question: str,
-               k: int,
                search_results: MinimalSearchResults,
-               max_src: int,
                meta: IndexMeta,
+               generator: object,
                no_cache: bool,
                cache_dir: Optional[Path] = None,
-               model_name: Optional[str] = None
                ) -> Tuple[MinimalAnswer, str]:
     """
-    Generate an answer for a single question and save it.
+    Generate an answer for a single search result.
 
-    Retrieves sources, generates an answer, and writes the result to
-    ``save_dir/answer.json``. Search and answer caches are used when
-    caching is enabled.
+    Reuses a cached answer when available. Otherwise the generator
+    produces one, which is cached when caching is enabled.
 
     Args:
         question: Natural-language question to answer.
-        k: Number of sources to retrieve.
-        save_dir: Directory where the answer is written.
-        max_src: Maximum number of sources used as context.
-        no_cache: If ``True``, bypass both caches.
-        cache_dir: Root directory used for cache files.
-        model_name: Hugging Face model identifier to use.
-        index_dir: Directory containing the persisted index.
+        search_results: Retrieved sources for the question.
         meta: Metadata of the loaded index.
+        generator: Answer generator used to produce missing answers.
+        no_cache: If ``True``, bypass the answer cache.
+        cache_dir: Root directory used for cache files.
 
     Returns:
-        A tuple with the generated answer and a pair of cache status
-        messages for the search and answer caches.
+        A tuple with the generated answer and the answer cache status
+        message (``"Hit"``, ``"Miss"``, or ``"Off"``).
 
     Raises:
-        RagError: If the search or generation fails.
+        RagError: If the answer cannot be generated.
     """
     from src.data_models import CacheAnswer
 
@@ -255,8 +248,11 @@ def run_answer(question: str,
                  and meta.fingerprint != ""
                  and meta.num_chunks > 0)
 
-    key = (make_answer_key(question, search_results.retrieved_sources,
-                           max_src, model_name, PROMPT_VERSION)
+    key = (make_answer_key(question,
+                           search_results.retrieved_sources,
+                           generator.max_src,
+                           generator.model_name,
+                           PROMPT_VERSION)
            if use_cache
            else "")
 
@@ -270,9 +266,7 @@ def run_answer(question: str,
         answer = cached.answer
         answer_cache_msg = "Hit"
     else:
-        from src.generator import Generator
-        answer = (Generator(max_src=max_src,
-                            model_name=model_name).
+        answer = (generator.
                   generate_answer(search_results))
 
         if use_cache:

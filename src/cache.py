@@ -14,6 +14,17 @@ cache_files = re.compile(r"^[0-9a-f]{64}\.(json|tmp)$")
 
 
 def get_hash(chunks: List[Chunk], method: str) -> str:
+    """
+    Compute a fingerprint of a chunk list and indexing method.
+
+    Args:
+        chunks: Chunks included in the fingerprint.
+        method: Indexing method used to build the index.
+
+    Returns:
+        A SHA-256 hexadecimal digest derived from the method name
+        and each chunk's indexed text and source span.
+    """
     hash = hashlib.sha256()
     hash.update(method.encode())
     for chunk in chunks:

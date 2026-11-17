@@ -289,13 +289,15 @@ def answer(question: str,
         print(f"Search Cache Status: {msg} | "
               f"{time_format('Search Time', t0, t1)}")
 
+        from src.generator import Generator
+
+        generator = Generator(model_name=model_name, max_src=max_src)
+
         result, msg = run_answer(
             question=question,
             search_results=sources,
-            k=k,
-            max_src=max_src,
+            generator=generator,
             meta=meta,
-            model_name=model_name,
             no_cache=no_cache,
             cache_dir=cache_dir
         )
@@ -315,7 +317,6 @@ def answer(question: str,
 
 # region answer_dataset
 def answer_dataset(
-    self,
     student_search_results_path: str,
     save_directory: str = ANSWER_RESULTS_DIR,
     max_src: int = MAX_SRCS_CTXT,
@@ -377,7 +378,21 @@ def answer_dataset(
 
 def open_server(port: int = 8000,
                 index_dir: str = INDEX_DIR) -> None:
-    from src.server import HTTPServer, RagServer
+    """
+    Serve the RAG HTTP API on the local host.
+
+    Loads the index metadata and retriever, then runs an HTTP server
+    until it is interrupted.
+
+    Args:
+        port: TCP port to listen on.
+        index_dir: Directory containing the persisted index.
+
+    Returns:
+        None. The server runs until a keyboard interrupt is received.
+    """
+    from http.server import HTTPServer
+    from src.server import RagServer
     from src.index_store import load_index
 
     try:

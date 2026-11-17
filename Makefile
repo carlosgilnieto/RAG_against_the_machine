@@ -47,10 +47,10 @@ search:
 search-dataset: search-dataset-docs search-dataset-code
 
 search-dataset-docs: #clean-tests
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --k $(K)
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --k $(K) --save_directory "data/output/search_results/UnansweredQuestions"
 
 search-dataset-code: #clean-tests
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --k $(K)
+	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --k $(K) --save_directory "data/output/search_results/UnansweredQuestions"
 
 
 evaluate: evaluate-docs evaluate-code
