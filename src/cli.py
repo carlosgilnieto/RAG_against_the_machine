@@ -58,7 +58,7 @@ def index(max_chunk_size: int = 2000,
                                        250, 2000)
         data_path = _validate_dir(data_dir)
         output_path = _validate_dir(output_dir, create=True)
-        
+
         t0 = time.perf_counter()
         run_index(max_chunk_size=max_chunk_size,
                   data_path=data_path,
@@ -115,11 +115,11 @@ def search(question: str,
                           min_value=1, max_value=meta.num_chunks)
 
         index_path = _validate_dir(index_dir)
-        save_dir = _validate_dir(save_dir, True)
+        save_path = _validate_dir(save_dir, True)
         cache_path = (_validate_dir(str(Path(cache_dir) / "search"),
                                     True)
                       if not no_cache
-                      else "")
+                      else Path())
 
         t0 = time.perf_counter()
         retriever = load_index(index_path)
@@ -132,7 +132,7 @@ def search(question: str,
         t1 = time.perf_counter()
         write_model(StudentSearchResults(search_results=[sources],
                                          k=k),
-                    save_dir,
+                    save_path,
                     "search.json")
         print(f"Cache Status: {msg} | "
               f"{time_format('Search Time', t0, t1)}")
@@ -174,11 +174,11 @@ def search_dataset(dataset_path: str,
         k = _validate_int(k, "k", min_value=1)
         dataset_file = _validate_file(dataset_path)
         index_path = _validate_dir(index_dir)
-        save_directory = _validate_dir(save_directory, create=True)
+        save_path = _validate_dir(save_directory, create=True)
 
         saved_file = run_search_dataset(dataset_file=dataset_file,
                                         k=k,
-                                        save_directory=save_directory,
+                                        save_directory=save_path,
                                         index_dir=index_path)
         t1 = time.perf_counter()
 
@@ -268,8 +268,8 @@ def answer(question: str,
         index_path = _validate_dir(index_dir)
         meta = read_model(_validate_file(str(index_path) + "/meta.json"),
                           IndexMeta)
-        save_dir = _validate_dir(save_dir, True)
-        cache_dir = _validate_dir(cache_dir, True)
+        save_path = _validate_dir(save_dir, True)
+        cache_path = _validate_dir(cache_dir, True)
         question = _validate_question(question)
         question = _validate_str(question, "question")
         max_src = _validate_int(max_src, "max_src",
@@ -284,7 +284,7 @@ def answer(question: str,
             retriever=retriever,
             meta=meta,
             no_cache=no_cache,
-            cache_path=cache_dir / "search"
+            cache_path=cache_path / "search"
         )
 
         t1 = time.perf_counter()
@@ -302,12 +302,12 @@ def answer(question: str,
             generator=generator,
             meta=meta,
             no_cache=no_cache,
-            cache_dir=cache_dir
+            cache_dir=cache_path
         )
 
         write_model(StudentSearchResultsAndAnswer(search_results=[result],
                                                   k=k),
-                    save_dir,
+                    save_path,
                     "answer.json")
 
         t2 = time.perf_counter()
@@ -360,7 +360,7 @@ def answer_dataset(
         meta = read_model(_validate_file(index_dir + "/meta.json"),
                           IndexMeta)
         save_dir = _validate_dir(save_directory, True)
-        cache_dir = _validate_dir(cache_dir, True)
+        cache_path = _validate_dir(cache_dir, True)
         max_src = _validate_int(max_src, "max_src",
                                 min_value=1, max_value=student_sr.k)
 
@@ -369,7 +369,7 @@ def answer_dataset(
                                         save_name=student_sr_path.name,
                                         max_src=max_src,
                                         no_cache=no_cache,
-                                        cache_dir=cache_dir,
+                                        cache_dir=cache_path,
                                         model_name=model_name,
                                         meta=meta)
 
@@ -394,8 +394,7 @@ def open_server(port: int = 8000,
     Returns:
         None. The server runs until a keyboard interrupt is received.
     """
-    from http.server import HTTPServer
-    from src.server import RagServer
+    from src.server import RagServer, RagHTTPServer
     from src.index_store import load_index
 
     try:
@@ -412,7 +411,7 @@ def open_server(port: int = 8000,
         return
     server_adress = ("127.0.0.1", port)
 
-    httpd = HTTPServer(server_adress, RagServer)
+    httpd = RagHTTPServer(server_adress, RagServer)
 
     httpd.retriever = retriever
     httpd.meta = meta
@@ -449,7 +448,7 @@ def clear_cache(cache_dir: str = CACHE_DIR) -> None:
     print(f"Cache cleared: {rm_files} entries removed")
 
 
-def time_format(title: str, t0: int, t1: int) -> str:
+def time_format(title: str, t0: float, t1: float) -> str:
     """
     Format elapsed time for CLI output.
 
@@ -470,5 +469,5 @@ def time_format(title: str, t0: int, t1: int) -> str:
         value = f"{elapsed:.2f}s"
     else:
         minutes, seconds = divmod(elapsed, 60)
-        value = f"{int(minutes)}:{int(seconds):02d}m"
+        value = f"{int(minutes)}:{int(seconds)}m"
     return f"{title}: {value}"

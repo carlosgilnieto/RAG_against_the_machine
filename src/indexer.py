@@ -4,7 +4,7 @@ import re
 
 import numpy as np
 from abc import ABC, abstractmethod
-from typing import List, Optional
+from typing import List, Optional, Any
 from pathlib import Path
 
 from scipy.sparse import spmatrix
@@ -340,7 +340,7 @@ class Semantic(BaseIndexer):
         from src.config import EMBEDDING_MODEL_NAME
 
         self.model = SentenceTransformer(EMBEDDING_MODEL_NAME)
-        self.matrix: Optional[np.ndarray] = None
+        self.matrix: Optional[np.ndarray[Any, Any]] = None
 
     def fit(self, corpus: List[str]) -> None:
         self.matrix = self.model.encode(corpus,
@@ -399,16 +399,22 @@ def expand_identifiers(text: str) -> str:
         return ""
 
     extras: list[str] = []
-    for ident in IDENT.findall(text):                #max_num_seqs | HunYuanModel
+    # max_num_seqs | HunYuanModel
+    for ident in IDENT.findall(text):
         parts: List[str] = []
-        for word in ident.split("_"):                #[max, num, seqs] | [HunYuanModel]
-            parts.extend(CAMEL.findall(word))        #[max] -> [max, num] -> [max, num, seqs] | [Hun, Yuan, Model]
+        # [max, num, seqs] | [HunYuanModel]
+        for word in ident.split("_"):
+            # [max] -> [max, num] -> [max, num, seqs] | [Hun, Yuan, Model]
+            parts.extend(CAMEL.findall(word))
         if len(parts) <= 1:
             continue
-        extras.append("".join(parts).lower())        #maxnumseqs | hunyuanmodel
+        # maxnumseqs | hunyuanmodel
+        extras.append("".join(parts).lower())
         # if len(parts) > 2:
-        #     for a, b in zip(parts, parts[1:]):       #(max, num), (num, seqs) | (hun, yuan) (yuan, model)
-        #         extras.append(a.lower() + b.lower()) #[maxnum, numseqs] | [hunyuan, yuanmodel]
+        #     #   (max, num), (num, seqs) | (hun, yuan) (yuan, model)
+        #     for a, b in zip(parts, parts[1:]):
+        #         #   [maxnum, numseqs] | [hunyuan, yuanmodel]
+        #         extras.append(a.lower() + b.lower())
     if extras == []:
         return text
     return text + " " + " ".join(extras)

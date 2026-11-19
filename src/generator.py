@@ -148,7 +148,7 @@ class Generator():
             if remaining <= 0:
                 break
             if len(ids) > remaining:
-                text = self.tokenizer.decode(ids[:remaining])
+                text = str(self.tokenizer.decode(ids[:remaining]))
                 parts.append(header + text)
                 break
             parts.append(header + text)

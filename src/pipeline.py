@@ -1,7 +1,9 @@
 from tqdm import tqdm
-
 from pathlib import Path
-from typing import List, Tuple, Dict, Optional
+
+from typing import List, Tuple, Dict, Optional, TYPE_CHECKING
+if TYPE_CHECKING:
+    from src.generator import Generator
 
 from src.errors import RagError
 from src.config import PROMPT_VERSION
@@ -68,7 +70,7 @@ def run_search(question: str,
                retriever: Retriever,
                no_cache: bool,
                meta: IndexMeta,
-               cache_path: Optional[Path] = None
+               cache_path: Path = Path()
                ) -> Tuple[MinimalSearchResults,
                           str]:
     """
@@ -217,9 +219,9 @@ def run_evaluate(student_search_results_path: Path,
 def run_answer(question: str,
                search_results: MinimalSearchResults,
                meta: IndexMeta,
-               generator: object,
+               generator: Generator,
                no_cache: bool,
-               cache_dir: Optional[Path] = None,
+               cache_dir: Path = Path()
                ) -> Tuple[MinimalAnswer, str]:
     """
     Generate an answer for a single search result.
@@ -291,8 +293,7 @@ def run_answer_dataset(
         no_cache: bool,
         cache_dir: Path,
         model_name: str,
-        meta: IndexMeta) -> Tuple[str,
-                                  Tuple[int, int]]:
+        meta: IndexMeta) -> str:
     """
     Generate answers for a dataset of search results and save them.
 
@@ -352,7 +353,8 @@ def run_answer_dataset(
 
     for i, query in enumerate(tqdm(student_sr.search_results,
                                    desc="Generating answers")):
-        if cached_answers[i] is None:
+        answer = cached_answers[i]
+        if answer is None:
             try:
                 answer = generator.generate_answer(query)
             except RagError as e:
@@ -363,13 +365,11 @@ def run_answer_dataset(
                     write_cache(keys[i],
                                 cache_dir / "answer",
                                 CacheAnswer(answer=answer))
-        else:
-            answer = cached_answers[i]
 
         answers.append(MinimalAnswer(question_id=query.question_id,
                                      question=query.question,
                                      retrieved_sources=query.retrieved_sources,
-                                     answer=answer))
+                                     answer=str(answer)))
 
     saved_file = write_model(
         StudentSearchResultsAndAnswer(search_results=answers,

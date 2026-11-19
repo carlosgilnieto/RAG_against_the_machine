@@ -1,7 +1,11 @@
 import json
 
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import cast
 
+
+from src.retriever import Retriever
+from src.data_models import IndexMeta
 
 from src.errors import RagError
 from src.validation import (_validate_question,
@@ -9,6 +13,11 @@ from src.validation import (_validate_question,
                             _validate_str)
 from src.pipeline import (run_search,
                           run_answer)
+
+
+class RagHTTPServer(HTTPServer):
+    retriever: Retriever
+    meta: IndexMeta
 
 
 class RagServer(BaseHTTPRequestHandler):
@@ -20,7 +29,7 @@ class RagServer(BaseHTTPRequestHandler):
     incoming requests.
     """
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         """
         Handle GET requests.
 
@@ -53,7 +62,7 @@ class RagServer(BaseHTTPRequestHandler):
         else:
             self._send_json_error(404, "Ruta no encontrada")
 
-    def do_POST(self):
+    def do_POST(self) -> None:
         """
         Handle POST requests to the search and answer endpoints.
 
@@ -66,7 +75,7 @@ class RagServer(BaseHTTPRequestHandler):
             JSON.
         """
         length = int(self.headers.get("Content-Length", 0))
-        raw = self.rfile.read(length) # Aqui esta el JSON de la peticion POST
+        raw = self.rfile.read(length)
 
         try:
             data = json.loads(raw)
@@ -75,10 +84,10 @@ class RagServer(BaseHTTPRequestHandler):
             return
 
         if self.path == "/search":
-            # Del Json se saca la info necesaria
             try:
-                meta = self.server.meta
-                retriever = self.server.retriever
+                server = cast(RagHTTPServer, self.server)
+                meta = server.meta
+                retriever = server.retriever
                 if isinstance(data, dict):
                     question = data.get("question", None)
                     k = data.get("k", 10)
@@ -110,8 +119,9 @@ class RagServer(BaseHTTPRequestHandler):
 
         elif self.path == "/answer":
             try:
-                meta = self.server.meta
-                retriever = self.server.retriever
+                server = cast(RagHTTPServer, self.server)
+                meta = server.meta
+                retriever = server.retriever
                 if isinstance(data, dict):
                     question = data.get("question", None)
                     k = data.get("k", 10)
@@ -126,7 +136,7 @@ class RagServer(BaseHTTPRequestHandler):
                 question = _validate_question(question)
                 question = _validate_str(question, "question")
                 model_name = _validate_str(model_name, "LLM")
-                
+
                 if meta.num_chunks > 0:
                     _validate_int(k, "k",
                                   min_value=1, max_value=meta.num_chunks)

@@ -1,7 +1,7 @@
 import hashlib
 import re
 
-from typing import List, Optional
+from typing import List, Optional, Type
 from pathlib import Path
 
 
@@ -102,7 +102,7 @@ def make_answer_key(question: str,
 def read_cache(
         key: str,
         cache_dir: Path,
-        model: M,
+        model: Type[M],
         ) -> Optional[M]:
     """
     Read a cached model from disk.
