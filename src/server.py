@@ -37,6 +37,19 @@ class RagServer(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        elif self.path in ("/", "/index.html"):
+            import os
+            page_path = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                "web",
+                "index.html",
+            )
+            try:
+                with open(page_path, "rb") as f:
+                    body = f.read()
+                self._send_content(body, "text/html; charset=utf-8")
+            except OSError:
+                self._send_json_error(404, "Página web no encontrada")
         else:
             self._send_json_error(404, "Ruta no encontrada")
 
@@ -54,7 +67,7 @@ class RagServer(BaseHTTPRequestHandler):
         """
         length = int(self.headers.get("Content-Length", 0))
         raw = self.rfile.read(length) # Aqui esta el JSON de la peticion POST
-            
+
         try:
             data = json.loads(raw)
         except json.JSONDecodeError:
