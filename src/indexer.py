@@ -17,7 +17,7 @@ IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 CAMEL = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 
 
-class LexicalIndexer(ABC):
+class BaseIndexer(ABC):
     """
     Abstract interface for lexical retrieval indexes.
 
@@ -81,7 +81,7 @@ class LexicalIndexer(ABC):
 
     @classmethod
     @abstractmethod
-    def load(cls, directory: Path) -> 'LexicalIndexer':
+    def load(cls, directory: Path) -> 'BaseIndexer':
         """
         Load a fitted index from a directory.
 
@@ -94,7 +94,7 @@ class LexicalIndexer(ABC):
         ...
 
 
-class TfIdf(LexicalIndexer):
+class TfIdf(BaseIndexer):
     """
     TF-IDF lexical indexer.
 
@@ -205,7 +205,6 @@ class TfIdf(LexicalIndexer):
         Raises:
             RagError: If the index cannot be read or is empty.
         """
-        # CAPTURAR ERRORES PROPIOS
         try:
             with open(directory / "tfidf.pkl", 'rb') as f:
                 file_data = pickle.load(f)
@@ -219,7 +218,7 @@ class TfIdf(LexicalIndexer):
             raise RagError("Error loading index with TF-IDF") from e
 
 
-class Bm25(LexicalIndexer):
+class Bm25(BaseIndexer):
     """
     BM25 lexical indexer.
 
@@ -333,6 +332,52 @@ class Bm25(LexicalIndexer):
         index = cls()
         index.bm = bm25s.BM25.load(str(directory), load_corpus=False)
         return index
+
+
+class Semantic(BaseIndexer):
+    def __init__(self) -> None:
+        from sentence_transformers import SentenceTransformer
+        from src.config import EMBEDDING_MODEL_NAME
+
+        self.model = SentenceTransformer(EMBEDDING_MODEL_NAME)
+        self.matrix: Optional[np.ndarray] = None
+
+    def fit(self, corpus: List[str]) -> None:
+        self.matrix = self.model.encode(corpus,
+                                        show_progress_bar=True)
+
+    def search_batch(self, queries: List[str], k: int) -> List[List[int]]:
+        if queries == []:
+            raise RagError("The questions query can't be empty")
+        if k <= 0 or self.matrix is None:
+            return [[] for _ in queries]
+
+        k = min(k, self.matrix.shape[0])
+        question_vectors = self.model.encode(queries,
+                                             show_progress_bar=False)
+        similarity = cosine_similarity(question_vectors, self.matrix)
+
+        results_vectors: List[List[int]] = []
+        for simi in similarity:
+            top_idx = np.argpartition(simi, -k)[-k:]
+            order = np.argsort(simi[top_idx])[::-1]
+            results_vectors.append(top_idx[order].tolist())
+        return results_vectors
+
+    def save(self, directory: Path) -> None:
+        if self.matrix is None:
+            raise RagError("Index not fitted")
+        directory.mkdir(parents=True, exist_ok=True)
+        np.save(str(directory / "semantic.npy"), self.matrix)
+
+    @classmethod
+    def load(cls, directory: Path) -> 'Semantic':
+        try:
+            indexer = cls()
+            indexer.matrix = np.load(str(directory / "semantic.npy"))
+            return indexer
+        except Exception as e:
+            raise RagError("Error loading index with Semantic") from e
 
 
 def expand_identifiers(text: str) -> str:

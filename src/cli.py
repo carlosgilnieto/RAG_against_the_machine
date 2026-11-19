@@ -58,16 +58,19 @@ def index(max_chunk_size: int = 2000,
                                        250, 2000)
         data_path = _validate_dir(data_dir)
         output_path = _validate_dir(output_dir, create=True)
-
+        
+        t0 = time.perf_counter()
         run_index(max_chunk_size=max_chunk_size,
                   data_path=data_path,
                   output_path=output_path,
                   method=method.lower())
+        t1 = time.perf_counter()
 
     except RagError as e:
         raise FireError(str(e))
 
-    print(f"Succesfully build index in '{output_dir}'")
+    print(f"Succesfully build index in '{output_dir}'| "
+          f"{time_format('Index Time', t0, t1)}")
 
 
 def search(question: str,
@@ -106,7 +109,7 @@ def search(question: str,
         question = _validate_str(question, "question")
 
         meta = read_model(_validate_file(index_dir + "/meta.json"),
-                                         IndexMeta)
+                          IndexMeta)
         if meta.num_chunks > 0:
             _validate_int(k, "k",
                           min_value=1, max_value=meta.num_chunks)
@@ -132,7 +135,7 @@ def search(question: str,
                     save_dir,
                     "search.json")
         print(f"Cache Status: {msg} | "
-                f"{time_format('Search Time', t0, t1)}")
+              f"{time_format('Search Time', t0, t1)}")
         for src in sources.retrieved_sources:
             print(src)
 
@@ -467,5 +470,5 @@ def time_format(title: str, t0: int, t1: int) -> str:
         value = f"{elapsed:.2f}s"
     else:
         minutes, seconds = divmod(elapsed, 60)
-        value = f"{int(minutes)}:{seconds:02d}m"
+        value = f"{int(minutes)}:{int(seconds):02d}m"
     return f"{title}: {value}"

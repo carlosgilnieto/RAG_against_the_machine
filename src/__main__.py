@@ -8,6 +8,7 @@ if __name__ == "__main__":
         "index": cli.index,
         "search": cli.search,
         "search_dataset": cli.search_dataset,
+        "evaluate": cli.evaluate,
         "answer": cli.answer,
         "answer_dataset": cli.answer_dataset,
         "clear_cache": cli.clear_cache,

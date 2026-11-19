@@ -10,11 +10,13 @@ from src.data_models import (SourceFile,
                              IndexMeta)
 from src.cache import get_hash
 from src.files_io import write_model, read_model
-from src.indexer import LexicalIndexer, TfIdf, Bm25
+from src.indexer import BaseIndexer, TfIdf, Bm25, Semantic
 from src.retriever import Retriever
 
 
-INDEXERS: Dict[str, Type[LexicalIndexer]] = {"tfidf": TfIdf, "bm25": Bm25}
+INDEXERS: Dict[str, Type[BaseIndexer]] = {"tfidf": TfIdf,
+                                          "bm25": Bm25,
+                                          "semantic": Semantic}
 
 
 def build_index(chunks: List[Chunk],

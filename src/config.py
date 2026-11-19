@@ -17,4 +17,5 @@ MAX_SRCS_CTXT = 3
 EVAL_KS = [1, 2, 3, 4, 5, 10]
 
 MODEL_NAME = "Qwen/Qwen3-0.6B"
+EMBEDDING_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 PROMPT_VERSION = 1

@@ -1,6 +1,6 @@
 from typing import List
 
-from src.indexer import LexicalIndexer
+from src.indexer import BaseIndexer
 from src.data_models import MinimalSource
 
 
@@ -17,7 +17,7 @@ class Retriever:
     """
 
     def __init__(self,
-                 indexer: LexicalIndexer,
+                 indexer: BaseIndexer,
                  sources: List[MinimalSource]) -> None:
         """
         Initialize the retriever.
@@ -26,7 +26,7 @@ class Retriever:
             indexer: Lexical indexer used to rank chunks.
             sources: Sources indexed by ``indexer``.
         """
-        self.indexer: LexicalIndexer = indexer
+        self.indexer: BaseIndexer = indexer
         self.sources: List[MinimalSource] = sources
 
     def search(self,

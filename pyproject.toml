@@ -10,6 +10,7 @@ dependencies = [
     "numpy>=2.2.6",
     "pydantic>=2.13.5",
     "scikit-learn>=1.7.2",
+    "sentence-transformers>=6.3.0",
     "torch>=2.14.1",
     "tqdm>=4.70.1",
     "transformers>=5.14.1",

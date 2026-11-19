@@ -12,7 +12,7 @@ RAG stands for **Retrieval-Augmented Generation**. Instead of relying only on wh
 
 - Python 3.10 or later.
 - [uv](https://docs.astral.sh/uv/) to manage dependencies and the environment.
-- Network and disk space for the first run, since the model is downloaded from Hugging Face.
+- Network and disk space for the first run, since the answer model and, for `--method SEMANTIC`, the embedding model are downloaded from Hugging Face.
 
 ### Data layout
 
@@ -22,7 +22,7 @@ data/
 ├── datasets/
 │   ├── UnansweredQuestions/  # questions without ground truth
 │   └── AnsweredQuestions/    # questions with ground-truth sources
-├── processed/                # generated index
+├── processed/                # generated index: BM25, TF-IDF or semantic.npy
 ├── cache/                    # cached search results and answers
 └── output/                   # search results and answers
 ```
@@ -46,9 +46,15 @@ make install
 make index
 # or directly:
 uv run python -m src index --max_chunk_size 2000
+# optional semantic index (bonus):
+uv run python -m src index --method semantic --max_chunk_size 800
 ```
-
-`--max_chunk_size` defaults to 2000 and accepts values between 250 and 2000. `--method` picks the indexer: `BM25` by default, `TFIDF` as an alternative. `--data_dir` and `--output_dir` change the input and output paths. The index is written to `data/processed/`.
+| Parameters | Value |Description |
+| -----: | ---- | ---- |
+|`--max_chunk_size` | 250~2000 |Defaults to 2000 and accepts values between 250 and 2000.|
+| `--method`|`BM25` / `TFIDF` / `SEMANTIC`|(`BM25` by default) The semantic index embeds chunks with `sentence-transformers/all-MiniLM-L6-v2` and uses the same `search`, `search_dataset` and `evaluate` commands because that model truncates at 256 tokens, `800` is a better chunk size than the default `2000` (see Performance). 
+|`--data_dir` | `<path>` |Change the input of the data to index|
+|`--output_dir` | `<path>` | Change the paths. The index is written to `data/processed/`|
 
 ### Searching
 
@@ -189,7 +195,7 @@ The code lives in small modules under `src/`:
 | `files_io.py` | Finds corpus files and reads/writes JSON. |
 | `cache.py` | Cache keys, reads, writes and cleanup. |
 | `chunking.py` | Splits Python and Markdown files into chunks. |
-| `indexer.py` | BM25 and TF-IDF indexers. |
+| `indexer.py` | BM25, TF-IDF and semantic indexers (the last one uses `all-MiniLM-L6-v2`). |
 | `index_store.py` | Saves and loads the index. |
 | `retriever.py` | Returns the top-k sources for a question. |
 | `generator.py` | Loads the model and generates answers. |
@@ -220,11 +226,13 @@ Some branches of a Python file (`else`, `except`, `finally`) are not traversed, 
 
 ### Retrieval
 
-Retrieval is lexical; no embeddings are used.
+*Retrieval is lexical by default, with an optional semantic index (bonus).*
 
 **BM25** is the default. The text is tokenized, English stop words are removed, and `bm25s` ranks the chunks. Code identifiers are expanded first: `max_num_seqs` also becomes `maxnumseqs` and `HunYuanModel` becomes `hunyuanmodel`. The same expansion is applied to questions, which makes code easier to match from natural language.
 
-**TF-IDF** is available with `--method TFIDF`. It uses unigrams and bigrams with cosine similarity. Both indexers share the same interface, and the chosen method is stored in the index metadata.
+**TF-IDF** is available with `--method TFIDF`. It uses unigrams and bigrams with cosine similarity. All indexers share the same interface, and the chosen method is stored in the index metadata.
+
+**Semantic** is available with `--method SEMANTIC`. It encodes each indexed chunk with `sentence-transformers/all-MiniLM-L6-v2` and ranks chunks by cosine similarity between the question embedding and the stored chunk embeddings, saved as `data/processed/semantic.npy`. Unlike BM25, it does not expand code identifiers, and the embedding model truncates inputs at 256 tokens, which limits large chunks.
 
 A retrieved source is correct when it points to the same file as a ground-truth source and the character ranges overlap. Recall is the fraction of expected sources found in the top-k, averaged over the questions.
 
@@ -241,6 +249,20 @@ Measured with BM25, `max_chunk_size=2000` and `k=10` on the public datasets.
 
 Both targets are met. Code is harder because the expected answer is often a few lines inside a large function. With the same chunks, TF-IDF scored about 0.83 on documentation and 0.62 on code, which is why BM25 is the default.
 
+### Semantic embeddings (bonus 1)
+
+Bonus 1 is implemented end to end (`index --method semantic`, `search`, `search_dataset` and `evaluate`), but with the same corpus and datasets it does not improve on BM25. Recall@5:
+
+| Method | `--max_chunk_size` | Docs recall@5 | Code recall@5 |
+| --- | --- | --- | --- |
+| BM25 (default) | 2000 | 0.87 | 0.79 |
+| Semantic | 2000 | 0.67 | 0.44 |
+| Semantic | 800 | 0.71 | 0.57 |
+
+Neither semantic configuration reaches the mandatory 0.80 on documentation; the 2000 setting also misses the 0.50 target on code (0.44), while 800 raises code to 0.57. Because semantic search is a bonus, the mandatory score still comes from BM25; these numbers are recorded to show that the extra index does not beat the lexical default here.
+
+The reason is the 256-token limit of `all-MiniLM-L6-v2`: with 2000-character chunks, more than half of the chunks are longer than that, and the model ignores 38–45% of the indexed text. Reducing `--max_chunk_size` to 800 improves code recall@5 from 0.44 to 0.57 (+13 points) and documentation from 0.67 to 0.71, but it also grows the index from 13,190 to 30,471 chunks and takes about 7 minutes to build instead of about 4.
+
 ### Speed
 
 | Stage | Measured | Limit |
@@ -250,12 +272,13 @@ Both targets are met. Code is harder because the expected answer is often a few 
 | Answer generation | ~15 s including model load | — |
 | Cached search | under 1 s | — |
 
-Retrieval is fast because the index stays in memory and questions are processed in batches. Generation is the slow part, so only a few sources are sent to the model. A warm cache skips both index loading and model loading, except for `search_dataset`, which is not cached because a batch pass is already quick.
+Retrieval is fast because the index stays in memory and questions are processed in batches. Generation is the slow part, so only a few sources are sent to the model. A warm cache skips both index loading and model loading, except for `search_dataset`, which is not cached because a batch pass is already quick. These figures are for BM25; the optional semantic index takes minutes to build, as described above.
 
 ## Design decisions
 
-- **Lexical retrieval instead of embeddings.** BM25 needs no model download, runs well on CPU, and met the recall targets.
+- **Lexical retrieval as the default.** BM25 needs no model download, runs well on CPU, and met the recall targets. The semantic index is a bonus alternative, not the default.
 - **TF-IDF first, BM25 later.** TF-IDF was a simple baseline; BM25 gave better results and became the default.
+- **Semantic as an experiment, not a replacement.** `all-MiniLM-L6-v2` runs on CPU and works end to end, but its 256-token limit truncates large chunks, so recall stayed below BM25 and the smaller-chunk fix cost more indexing time.
 - **Structural chunking with exact offsets.** Chunks reference the original file by character range instead of copying text, so the index stays small and every result can be checked.
 - **Identifier expansion.** Splitting `snake_case` and `CamelCase` names makes code identifiers easier to match, especially for natural-language questions.
 - **Corpus scope.** Only `vllm/` and `docs/` (plus top-level files) are indexed. Leaving out `tests/` and `examples/` keeps the index focused.
@@ -270,6 +293,7 @@ Retrieval is fast because the index stays in memory and questions are processed 
 - **Markdown structure.** Headings inside code fences must not create sections, and very large sections still need to be split by size.
 - **Non-ASCII offsets.** The AST reports byte columns, so they have to be converted to character positions or spans drift in files with accents.
 - **Code recall is harder.** The expected range is usually a few lines inside a large function, so chunk size matters a lot. BM25 with identifier expansion handled this better than TF-IDF.
+- **Semantic truncation.** `all-MiniLM-L6-v2` ignores tokens past 256. More than half of the 2000-character chunks were too long, so 38–45% of the indexed text was never embedded. `--max_chunk_size 800` recovered some recall but raised the chunk count from 13,190 to 30,471 and the indexing time from about 4 to about 7 minutes.
 - **Generation latency.** The model runs in `float32`, so sending many sources is slow. Limiting the context and reusing one model instance per dataset run keeps it manageable.
 - **Cache invalidation.** A cache keyed only by the question would serve stale answers. Including the index fingerprint, the sources and the prompt version avoids that. `search_dataset` was left uncached because a full pass takes only about half a second.
 - **HTTP requests without CLI state.** The index is loaded once when the server starts, but each request is independent. Requests bypass the cache and `/answer` creates a generator per call, which keeps the handler simple but means the model is loaded on every answer request.
@@ -326,11 +350,11 @@ The answer output follows the `StudentSearchResultsAndAnswer` model and adds an 
 ## Resources
 
 - Fire: https://google.github.io/python-fire/guide/
-- Chunking strategies: https://dev.to/synsun/rag-profundo-estrategias-de-chunking-bases-de-datos-vectoriales-y-optimizacion-2epd
 - Python `ast` module: https://docs.python.org/3/library/ast.html
+- Chunking strategies: https://dev.to/synsun/rag-profundo-estrategias-de-chunking-bases-de-datos-vectoriales-y-optimizacion-2epd
+- scikit-learn `TfidfVectorizer`: https://scikit-learn.org/stable/modules/generated/sklearn.feature_extraction.text.TfidfVectorizer.html
 - TF-IDF and BM25 for RAG: https://www.ai-bites.net/tf-idf-and-bm25-for-rag-a-complete-guide/
 - `bm25s`: https://github.com/xhluca/bm25s
-- scikit-learn `TfidfVectorizer`: https://scikit-learn.org/stable/modules/generated/sklearn.feature_extraction.text.TfidfVectorizer.html
 - Hugging Face Transformers: https://huggingface.co/docs/transformers
-- Qwen3-0.6B: https://huggingface.co/Qwen/Qwen3-0.6B
 - Python `http.server`: https://developer.mozilla.org/en-US/docs/Learn_web_development/Howto/Tools_and_setup/set_up_a_local_testing_server
+- Semantic Embedding: https://machinelearningmastery.com/build-semantic-search-with-llm-embeddings/
