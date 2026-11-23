@@ -4,7 +4,7 @@ import re
 
 import numpy as np
 from abc import ABC, abstractmethod
-from typing import List, Optional, Any
+from typing import List, Dict, Optional, Any
 from pathlib import Path
 
 from scipy.sparse import spmatrix
@@ -340,22 +340,22 @@ class Semantic(BaseIndexer):
         from src.config import EMBEDDING_MODEL_NAME
 
         self.model = SentenceTransformer(EMBEDDING_MODEL_NAME)
-        self.matrix: Optional[np.ndarray[Any, Any]] = None
+        self.embeddings: Optional[np.ndarray[Any, Any]] = None
 
     def fit(self, corpus: List[str]) -> None:
-        self.matrix = self.model.encode(corpus,
-                                        show_progress_bar=True)
+        self.embeddings = self.model.encode(corpus,
+                                            show_progress_bar=True)
 
     def search_batch(self, queries: List[str], k: int) -> List[List[int]]:
         if queries == []:
             raise RagError("The questions query can't be empty")
-        if k <= 0 or self.matrix is None:
+        if k <= 0 or self.embeddings is None:
             return [[] for _ in queries]
+        k = min(k, self.embeddings.shape[0])
 
-        k = min(k, self.matrix.shape[0])
         question_vectors = self.model.encode(queries,
                                              show_progress_bar=False)
-        similarity = cosine_similarity(question_vectors, self.matrix)
+        similarity = cosine_similarity(question_vectors, self.embeddings)
 
         results_vectors: List[List[int]] = []
         for simi in similarity:
@@ -365,19 +365,77 @@ class Semantic(BaseIndexer):
         return results_vectors
 
     def save(self, directory: Path) -> None:
-        if self.matrix is None:
+        if self.embeddings is None:
             raise RagError("Index not fitted")
         directory.mkdir(parents=True, exist_ok=True)
-        np.save(str(directory / "semantic.npy"), self.matrix)
+        np.save(str(directory / "semantic.npy"), self.embeddings)
 
     @classmethod
     def load(cls, directory: Path) -> 'Semantic':
         try:
             indexer = cls()
-            indexer.matrix = np.load(str(directory / "semantic.npy"))
+            indexer.embeddings = np.load(str(directory / "semantic.npy"))
             return indexer
         except Exception as e:
             raise RagError("Error loading index with Semantic") from e
+
+
+class Hybrid(BaseIndexer):
+    def __init__(self):
+        self.bm: Optional[Bm25] = None
+        self.semantic: Optional[Semantic] = None
+
+    def fit(self, corpus: List[str]) -> None:
+        self.bm = Bm25()
+        self.bm.fit(corpus)
+
+        self.semantic = Semantic()
+        self.semantic.fit(corpus)
+
+    def search_batch(self, queries: List[str], k: int) -> List[List[int]]:
+        from src.config import HYBRID_C
+        if queries == []:
+            raise RagError("The questions query can't be empty")
+        if k <= 0 or (self.bm is None or self.semantic is None):
+            return [[] for _ in queries]
+
+        queries_bm_ranks = self.bm.search_batch(queries, k)
+        queries_semantic_ranks = self.semantic.search_batch(queries, k)
+        final_ranks = []
+        c = HYBRID_C
+
+        for bm_ranks, semantic_ranks in zip(queries_bm_ranks,
+                                            queries_semantic_ranks):
+            rrf_scores: Dict[int, float] = {}
+
+            # rank -> position | chunk -> chunk number
+            for rank, chunk in enumerate(bm_ranks):
+                rrf_scores[chunk] = (rrf_scores.get(chunk, 0) +
+                                     (2.0 / (c + rank + 1)))
+            for rank, chunk in enumerate(semantic_ranks):
+                rrf_scores[chunk] = (rrf_scores.get(chunk, 0) +
+                                     (1.0 / (c + rank + 1)))
+            final_ranks.append(sorted(rrf_scores.keys(),
+                                      key=lambda idx: rrf_scores[idx],
+                                      reverse=True)[:k])
+        return final_ranks
+
+
+    def save(self, directory: Path) -> None:
+        if self.bm is None or self.semantic is None:
+            raise RagError("Index not fitted")
+        self.bm.save(directory)
+        self.semantic.save(directory)
+
+    @classmethod
+    def load(cls, directory: Path) -> 'Hybrid':
+        try:
+            indexer = cls()
+            indexer.bm = Bm25.load(directory)
+            indexer.semantic = Semantic.load(directory)
+            return indexer
+        except Exception as e:
+            raise RagError("Error loading index with Hybrid") from e
 
 
 def expand_identifiers(text: str) -> str:

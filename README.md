@@ -6,13 +6,15 @@
 
 RAG stands for **Retrieval-Augmented Generation**. Instead of relying only on what a language model learned during training, the system first searches an external corpus for the passages relevant to the question, then gives those passages to the model as context so it can generate an answer grounded in that evidence. Retraining is not needed: the corpus can change without changing the model.
 
+This project applies that idea to the vLLM 0.10.1 source code and documentation. BM25 is the default retriever; bonuses 1 and 2 add semantic embeddings and a hybrid index that fuses both rankings with Reciprocal Rank Fusion (RRF).
+
 ## Instructions
 
 ### Requirements
 
 - Python 3.10 or later.
 - [uv](https://docs.astral.sh/uv/) to manage dependencies and the environment.
-- Network and disk space for the first run, since the answer model and, for `--method SEMANTIC`, the embedding model are downloaded from Hugging Face.
+- Network and disk space for the first run, since the answer model and, for `--method SEMANTIC` or `--method HYBRID`, the embedding model are downloaded from Hugging Face.
 
 ### Data layout
 
@@ -22,7 +24,7 @@ data/
 ├── datasets/
 │   ├── UnansweredQuestions/  # questions without ground truth
 │   └── AnsweredQuestions/    # questions with ground-truth sources
-├── processed/                # generated index: BM25, TF-IDF or semantic.npy
+├── processed/                # generated index: BM25, TF-IDF, semantic.npy or hybrid (both)
 ├── cache/                    # cached search results and answers
 └── output/                   # search results and answers
 ```
@@ -46,13 +48,15 @@ make install
 make index
 # or directly:
 uv run python -m src index --max_chunk_size 2000
-# optional semantic index (bonus):
+# optional semantic index (bonus 1):
 uv run python -m src index --method semantic --max_chunk_size 800
+# optional hybrid index (bonus 2: BM25 + semantic, fused with RRF):
+uv run python -m src index --method hybrid --max_chunk_size 2000
 ```
 | Parameters | Value |Description |
 | -----: | ---- | ---- |
 |`--max_chunk_size` | 250~2000 |Defaults to 2000 and accepts values between 250 and 2000.|
-| `--method`|`BM25` / `TFIDF` / `SEMANTIC`|(`BM25` by default) The semantic index embeds chunks with `sentence-transformers/all-MiniLM-L6-v2` and uses the same `search`, `search_dataset` and `evaluate` commands because that model truncates at 256 tokens, `800` is a better chunk size than the default `2000` (see Performance). 
+| `--method`|`BM25` / `TF-IDF` / `SEMANTIC` / `HYBRID`|(`BM25` by default) `SEMANTIC` embeds chunks with `sentence-transformers/all-MiniLM-L6-v2`; `HYBRID` builds both that index and BM25 and merges their rankings with RRF. All methods use the same `search`, `search_dataset` and `evaluate` commands. The embedding model truncates at 256 tokens, so `800` is better for pure `SEMANTIC`; the reported hybrid result uses `2000` (see Performance).|
 |`--data_dir` | `<path>` |Change the input of the data to index|
 |`--output_dir` | `<path>` | Change the paths. The index is written to `data/processed/`|
 
@@ -190,12 +194,12 @@ The code lives in small modules under `src/`:
 | `server.py` | Local HTTP API (`/health`, `/search`, `/answer`) built on `http.server`. |
 | `pipeline.py` | Indexing, search, evaluation and answer workflows. |
 | `validation.py` | Argument and path checks. |
-| `config.py` | Default paths and limits. |
+| `config.py` | Default paths, limits and model constants (`EMBEDDING_MODEL_NAME`, `HYBRID_C`). |
 | `data_models.py` | Pydantic models for the JSON files. |
 | `files_io.py` | Finds corpus files and reads/writes JSON. |
 | `cache.py` | Cache keys, reads, writes and cleanup. |
 | `chunking.py` | Splits Python and Markdown files into chunks. |
-| `indexer.py` | BM25, TF-IDF and semantic indexers (the last one uses `all-MiniLM-L6-v2`). |
+| `indexer.py` | BM25, TF-IDF, semantic (`all-MiniLM-L6-v2`) and hybrid indexers; hybrid fuses BM25 + semantic with RRF. |
 | `index_store.py` | Saves and loads the index. |
 | `retriever.py` | Returns the top-k sources for a question. |
 | `generator.py` | Loads the model and generates answers. |
@@ -226,19 +230,21 @@ Some branches of a Python file (`else`, `except`, `finally`) are not traversed, 
 
 ### Retrieval
 
-*Retrieval is lexical by default, with an optional semantic index (bonus).*
+*Retrieval is lexical by default, with optional semantic and hybrid indexes (bonuses 1 and 2).*
 
 **BM25** is the default. The text is tokenized, English stop words are removed, and `bm25s` ranks the chunks. Code identifiers are expanded first: `max_num_seqs` also becomes `maxnumseqs` and `HunYuanModel` becomes `hunyuanmodel`. The same expansion is applied to questions, which makes code easier to match from natural language.
 
-**TF-IDF** is available with `--method TFIDF`. It uses unigrams and bigrams with cosine similarity. All indexers share the same interface, and the chosen method is stored in the index metadata.
+**TF-IDF** is available with `--method TF-IDF`. It uses unigrams and bigrams with cosine similarity. All indexers share the same interface, and the chosen method is stored in the index metadata.
 
 **Semantic** is available with `--method SEMANTIC`. It encodes each indexed chunk with `sentence-transformers/all-MiniLM-L6-v2` and ranks chunks by cosine similarity between the question embedding and the stored chunk embeddings, saved as `data/processed/semantic.npy`. Unlike BM25, it does not expand code identifiers, and the embedding model truncates inputs at 256 tokens, which limits large chunks.
+
+**Hybrid** is available with `--method HYBRID`. It builds the BM25 and semantic indexes over the same chunks and, for each question, takes the top-k list from each ranker and merges them with weighted Reciprocal Rank Fusion. The score for a chunk is `2/(C + rank_bm25) + 1/(C + rank_semantic)`, with `C = 60` (`HYBRID_C` in `config.py`) and ranks starting at 1; a chunk present in only one list contributes only that term. The fused list is sorted and truncated to k, so the final top-k can contain chunks proposed by either ranker. BM25 is weighted twice as much because it is the stronger ranker on its own (see Performance).
 
 A retrieved source is correct when it points to the same file as a ground-truth source and the character ranges overlap. Recall is the fraction of expected sources found in the top-k, averaged over the questions.
 
 ## Performance
 
-Measured with BM25, `max_chunk_size=2000` and `k=10` on the public datasets.
+Measured on the public datasets with `k=10`. BM25 and the hybrid result below use `max_chunk_size=2000`; the semantic section also reports `800`.
 
 ### Recall
 
@@ -263,6 +269,20 @@ Neither semantic configuration reaches the mandatory 0.80 on documentation; the 
 
 The reason is the 256-token limit of `all-MiniLM-L6-v2`: with 2000-character chunks, more than half of the chunks are longer than that, and the model ignores 38–45% of the indexed text. Reducing `--max_chunk_size` to 800 improves code recall@5 from 0.44 to 0.57 (+13 points) and documentation from 0.67 to 0.71, but it also grows the index from 13,190 to 30,471 chunks and takes about 7 minutes to build instead of about 4.
 
+### Hybrid retrieval with RRF (bonus 2)
+
+Bonus 2 is implemented end to end with the same commands (`index --method hybrid`, `search`, `search_dataset` and `evaluate`). With `max_chunk_size=2000` and `k=10`, recall@5 is:
+
+| Method | `--max_chunk_size` | Docs recall@5 | Code recall@5 |
+| --- | --- | --- | --- |
+| BM25 (default) | 2000 | 0.870 | 0.790 |
+| Semantic | 2000 | 0.670 | 0.440 |
+| Hybrid RRF (2:1) | 2000 | 0.910 | 0.788 |
+
+The hybrid index clears both mandatory thresholds and improves documentation recall@5 from 0.870 to 0.910. On code it is essentially tied with BM25 (0.788 vs 0.790), so the gain is in documentation rather than in code, where BM25 already expands identifiers. The fusion recovers chunks that one ranker misses without dropping the other ranker's top results.
+
+Hybrid pays the cost of both indexes: the BM25 pass plus the semantic embedding build described above. It does not fix the 256-token truncation of `all-MiniLM-L6-v2`; the reported result uses the default chunk size of 2000.
+
 ### Speed
 
 | Stage | Measured | Limit |
@@ -272,13 +292,14 @@ The reason is the 256-token limit of `all-MiniLM-L6-v2`: with 2000-character chu
 | Answer generation | ~15 s including model load | — |
 | Cached search | under 1 s | — |
 
-Retrieval is fast because the index stays in memory and questions are processed in batches. Generation is the slow part, so only a few sources are sent to the model. A warm cache skips both index loading and model loading, except for `search_dataset`, which is not cached because a batch pass is already quick. These figures are for BM25; the optional semantic index takes minutes to build, as described above.
+Retrieval is fast because the index stays in memory and questions are processed in batches. Generation is the slow part, so only a few sources are sent to the model. A warm cache skips both index loading and model loading, except for `search_dataset`, which is not cached because a batch pass is already quick. These figures are for BM25; the optional semantic and hybrid indexes take minutes to build, as described above.
 
 ## Design decisions
 
-- **Lexical retrieval as the default.** BM25 needs no model download, runs well on CPU, and met the recall targets. The semantic index is a bonus alternative, not the default.
+- **Lexical retrieval as the default.** BM25 needs no model download, runs well on CPU, and met the recall targets. Semantic and hybrid indexes are bonus alternatives, not the default.
 - **TF-IDF first, BM25 later.** TF-IDF was a simple baseline; BM25 gave better results and became the default.
 - **Semantic as an experiment, not a replacement.** `all-MiniLM-L6-v2` runs on CPU and works end to end, but its 256-token limit truncates large chunks, so recall stayed below BM25 and the smaller-chunk fix cost more indexing time.
+- **Hybrid rank fusion as bonus 2.** RRF merges ranks instead of incomparable BM25 and cosine scores, so no new ranker has to be trained. The 2:1 weighting favours the stronger lexical ranker while still letting semantic retrieve chunks BM25 misses; it raised documentation recall@5 but left code essentially unchanged.
 - **Structural chunking with exact offsets.** Chunks reference the original file by character range instead of copying text, so the index stays small and every result can be checked.
 - **Identifier expansion.** Splitting `snake_case` and `CamelCase` names makes code identifiers easier to match, especially for natural-language questions.
 - **Corpus scope.** Only `vllm/` and `docs/` (plus top-level files) are indexed. Leaving out `tests/` and `examples/` keeps the index focused.
@@ -294,6 +315,7 @@ Retrieval is fast because the index stays in memory and questions are processed 
 - **Non-ASCII offsets.** The AST reports byte columns, so they have to be converted to character positions or spans drift in files with accents.
 - **Code recall is harder.** The expected range is usually a few lines inside a large function, so chunk size matters a lot. BM25 with identifier expansion handled this better than TF-IDF.
 - **Semantic truncation.** `all-MiniLM-L6-v2` ignores tokens past 256. More than half of the 2000-character chunks were too long, so 38–45% of the indexed text was never embedded. `--max_chunk_size 800` recovered some recall but raised the chunk count from 13,190 to 30,471 and the indexing time from about 4 to about 7 minutes.
+- **Fusing two rankings.** BM25 scores and cosine similarities are on different scales, so averaging them would be arbitrary. RRF uses ranks and a fixed `C = 60` with a 2:1 weight; that is simple and worked here, but the hybrid index still inherits the semantic 256-token truncation and the cost of building both indexes.
 - **Generation latency.** The model runs in `float32`, so sending many sources is slow. Limiting the context and reusing one model instance per dataset run keeps it manageable.
 - **Cache invalidation.** A cache keyed only by the question would serve stale answers. Including the index fingerprint, the sources and the prompt version avoids that. `search_dataset` was left uncached because a full pass takes only about half a second.
 - **HTTP requests without CLI state.** The index is loaded once when the server starts, but each request is independent. Requests bypass the cache and `/answer` creates a generator per call, which keeps the handler simple but means the model is loaded on every answer request.
@@ -358,3 +380,4 @@ The answer output follows the `StudentSearchResultsAndAnswer` model and adds an 
 - Hugging Face Transformers: https://huggingface.co/docs/transformers
 - Python `http.server`: https://developer.mozilla.org/en-US/docs/Learn_web_development/Howto/Tools_and_setup/set_up_a_local_testing_server
 - Semantic Embedding: https://machinelearningmastery.com/build-semantic-search-with-llm-embeddings/
+- Reciprocal Rank Fusion (RRF): https://machinelearningmastery.com/implementing-hybrid-semantic-lexical-search-in-rag/

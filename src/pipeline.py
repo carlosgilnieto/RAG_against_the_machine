@@ -219,7 +219,7 @@ def run_evaluate(student_search_results_path: Path,
 def run_answer(question: str,
                search_results: MinimalSearchResults,
                meta: IndexMeta,
-               generator: Generator,
+               generator: 'Generator',
                no_cache: bool,
                cache_dir: Path = Path()
                ) -> Tuple[MinimalAnswer, str]:
