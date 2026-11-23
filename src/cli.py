@@ -29,7 +29,7 @@ from src.files_io import read_model, write_model
 
 def index(max_chunk_size: int = 2000,
           data_dir: str = RAW_DATA_DIR,
-          output_dir: str = INDEX_DIR,
+          index_dir: str = INDEX_DIR,
           method: str = "BM25") -> None:
     """
     Ingest the raw corpus and build a search index.
@@ -40,12 +40,12 @@ def index(max_chunk_size: int = 2000,
     Args:
         max_chunk_size: Maximum size of each chunk in characters.
         data_dir: Directory containing the raw corpus files.
-        output_dir: Directory where the index is written.
+        index_dir: Directory where the index is written.
         method: Retrieval method used to build the index
             (for example, ``"BM25"``).
 
     Returns:
-        None. The index is written to ``output_dir``.
+        None. The index is written to ``index_dir``.
 
     Raises:
         FireError: If a validation step or the indexing process
@@ -57,19 +57,19 @@ def index(max_chunk_size: int = 2000,
         max_chunk_size = _validate_int(max_chunk_size, "max_chunk_size",
                                        250, 2000)
         data_path = _validate_dir(data_dir)
-        output_path = _validate_dir(output_dir, create=True)
+        output_path = _validate_dir(index_dir, create=True)
 
         t0 = time.perf_counter()
         run_index(max_chunk_size=max_chunk_size,
                   data_path=data_path,
-                  output_path=output_path,
+                  index_path=output_path,
                   method=method.lower())
         t1 = time.perf_counter()
 
     except RagError as e:
         raise FireError(str(e))
 
-    print(f"Succesfully build index in '{output_dir}'| "
+    print(f"Succesfully build index in '{index_dir}'| "
           f"{time_format('Index Time', t0, t1)}")
 
 

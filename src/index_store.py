@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import List, Dict, Type, TYPE_CHECKING
+from typing import List, Dict, Type
 
 from src.errors import RagError
 from src.data_models import (SourceFile,
@@ -9,6 +9,7 @@ from src.cache import get_hash
 from src.files_io import write_model, read_model
 from src.indexer import BaseIndexer, TfIdf, Bm25, Semantic, Hybrid
 from src.retriever import Retriever
+
 
 
 INDEXERS: Dict[str, Type[BaseIndexer]] = {"tf-idf": TfIdf,
@@ -83,3 +84,6 @@ def load_index(data_dir: Path) -> Retriever:
         raise RagError(f"{e}. Rebuild the index with the 'index' command")
 
     return Retriever(indexer, source_file.sources)
+
+
+

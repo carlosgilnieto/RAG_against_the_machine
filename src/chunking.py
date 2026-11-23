@@ -4,7 +4,7 @@ import re
 from tqdm import tqdm
 from pathlib import Path
 from abc import ABC, abstractmethod
-from typing import List, Tuple, Optional, Generic, TypeVar
+from typing import List, Dict, Tuple, Optional, Generic, TypeVar
 
 from src.data_models import MinimalSource, Chunk
 from src.errors import RagError
@@ -15,7 +15,7 @@ ChunkWithSource = Tuple[str, MinimalSource]
 
 
 def make_chunks(paths: List[Path],
-                max_chunk_size: int) -> List[Chunk]:
+                max_chunk_size: int) -> Dict[str, List[Chunk]]:
     """
     Read corpus files and split them into chunks.
 
@@ -34,31 +34,34 @@ def make_chunks(paths: List[Path],
         RagError: If a Python file cannot be parsed because of a
             syntax error.
     """
-    chunks: List[Chunk] = []
+    file_chunks: Dict[str, List[Chunk]] = {}
     chunker: Optional[PyChunker | MdChunker] = None
 
+    nb_chunks = 0
     for path in tqdm(paths, desc="Chunking"):
-        with open(path, "r", encoding="utf-8") as f:
+        file_path = path.as_posix()
+        with open(file_path, "r", encoding="utf-8") as f:
 
             txt = f.read()
             if len(txt.strip()) == 0:
+                file_chunks[file_path] = []
                 continue
 
             if path.suffix == ".py":
-                chunker = PyChunker(txt, path=path.as_posix(),
+                chunker = PyChunker(txt, path=file_path,
                                     max_chunk_size=max_chunk_size)
             else:
-                chunker = MdChunker(txt, path=path.as_posix(),
+                chunker = MdChunker(txt, path=file_path,
                                     max_chunk_size=max_chunk_size)
-            if chunker:
-                try:
-                    chunker.chunk()
-                except SyntaxError as e:
-                    raise RagError(f"{e.args[0]}: "
-                                   f"{path} (line: {e.args[1][1]})")
-            chunks += chunker.chunks
-    print(f"Generated {len(chunks)} chunks")
-    return chunks
+            try:
+                chunker.chunk()
+            except SyntaxError as e:
+                raise RagError(f"{e.args[0]}: "
+                                f"{path} (line: {e.args[1][1]})")
+            nb_chunks += len(chunker.chunks)
+            file_chunks[file_path] = chunker.chunks
+    print(f"Generated {nb_chunks} chunks")
+    return file_chunks
 
 
 class Chunker(ABC, Generic[T]):

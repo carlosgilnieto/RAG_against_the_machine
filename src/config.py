@@ -1,8 +1,10 @@
+# Defaults
 RAW_DATA_DIR = "data/raw/vllm-0.10.1"
-INDEX_DIR = "data/processed"
+INDEX_DIR = "data/processed/bm25_2000"
 RESULTS_DIR = "data/output/search_results_and_answer"
 CACHE_DIR = "data/cache"
 
+# Outputs
 SEARCH_CACHE_DIR = "data/cache/search"
 ANSWER_CACHE_DIR = "data/cache/answer"
 
@@ -12,11 +14,17 @@ STUDENT_RESULT_PATH = ("data/output/search_results/"
 SEARCH_RESULTS_DIR = "data/output/search_results"
 ANSWER_RESULTS_DIR = "data/output/search_results_and_answer"
 
+
 MAX_CTXT_TOKENS = 20000
 MAX_SRCS_CTXT = 3
 EVAL_KS = [1, 2, 3, 4, 5, 10]
 HYBRID_C = 60
 
+# LLM Models
 MODEL_NAME = "Qwen/Qwen3-0.6B"
 EMBEDDING_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 PROMPT_VERSION = 1
+
+# Manifest
+MANIFEST_V = 1
+CHUNKER_V = 1

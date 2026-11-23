@@ -33,7 +33,7 @@ from src.retriever import Retriever
 
 def run_index(max_chunk_size: int,
               data_path: Path,
-              output_path: Path,
+              index_path: Path,
               method: str) -> None:
     """
     Chunk the corpus and build a search index.
@@ -53,17 +53,30 @@ def run_index(max_chunk_size: int,
     """
     from src.chunking import make_chunks
     from src.index_store import build_index
+    from src.manifest import build_manifest, load_manifest
     from src.files_io import search_files
     from src.data_models import Chunk
 
     corpus_paths = search_files(data_path)
+    file_chunks = make_chunks(corpus_paths, max_chunk_size)
 
-    chunks: List[Chunk] = make_chunks(corpus_paths, max_chunk_size)
-    if not chunks:
+    total_chunks: List[Chunk] = []
+    for chunks in file_chunks.values():
+        for c in chunks:
+            total_chunks.append(c)
+
+    if not total_chunks:
         raise RagError("No chunks created")
-
-    build_index(chunks, output_path, method)
-
+    print("Manifest:", True if load_manifest(index_path, max_chunk_size, method)
+                        else None)
+        
+    build_index(total_chunks, index_path, method)
+    
+    write_model(build_manifest(file_chunks,
+                               max_chunk_size,
+                               method),
+                index_path,
+                "manifest.json")
 
 def run_search(question: str,
                k: int,

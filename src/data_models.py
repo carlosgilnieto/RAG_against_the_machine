@@ -1,7 +1,7 @@
 import uuid
 
 from pydantic import BaseModel, Field
-from typing import List, Optional
+from typing import List, Dict, Optional
 
 
 class MinimalSource(BaseModel):
@@ -202,3 +202,32 @@ class IndexMeta(BaseModel):
     method: str
     num_chunks: int
     fingerprint: str = ""
+
+class ManifestFile(BaseModel):
+    """"""
+    mtime: float
+    size: int
+    content_hash: str
+    chunks: List[Chunk]
+
+class RagManifest(BaseModel):
+    """"""
+    manifest_version: int
+    chunker_version: int
+    max_chunk_size: int
+    method: str
+    embedding_model: Optional[str] = None
+    files: Dict[str, ManifestFile]
+
+    def is_stale(self,
+              manifest_v: int,
+              chunker_v: int,
+              max_chunk_size: int,
+              method: str,
+              embedding_model: Optional[str]) -> bool:
+        return (self.chunker_version != chunker_v or 
+                self.manifest_version != manifest_v or
+                self.max_chunk_size != max_chunk_size or
+                self.method != method or
+                self.embedding_model != embedding_model)
+

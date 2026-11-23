@@ -420,7 +420,6 @@ class Hybrid(BaseIndexer):
                                       reverse=True)[:k])
         return final_ranks
 
-
     def save(self, directory: Path) -> None:
         if self.bm is None or self.semantic is None:
             raise RagError("Index not fitted")

@@ -20,7 +20,7 @@ FLAGS =
 
 # === Flake8 ===
 FLAKE8 = $(PYTHON) flake8 .
-FLAKE8_EXCLUDED = .venv,.mypy_cache,data,zips,src/evaluation.py
+FLAKE8_EXCLUDED = .venv,.mypy_cache,data,zips
 
 # === MYPY ===
 MYPY = $(PYTHON) mypy .
