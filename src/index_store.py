@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import List, Dict, Type
+from typing import List, Dict, Type, TYPE_CHECKING
 
 from src.errors import RagError
 from src.data_models import (SourceFile,
@@ -46,7 +46,8 @@ def build_index(chunks: List[Chunk],
     try:
         indexer = INDEXERS[method]()
     except KeyError:
-        raise RagError("invalid index_mode only: TF-IDF or BM25")
+        raise RagError("invalid index_mode only: "
+                       "TF-IDF | BM25 | Semantic | Hybrid")
 
     indexer.fit(text_to_index)
     indexer.save(output_dir)

@@ -58,9 +58,9 @@ class RagServer(BaseHTTPRequestHandler):
                     body = f.read()
                 self._send_content(body, "text/html; charset=utf-8")
             except OSError:
-                self._send_json_error(404, "Página web no encontrada")
+                self._send_json_error(404, "Web Page not found")
         else:
-            self._send_json_error(404, "Ruta no encontrada")
+            self._send_json_error(404, "Path not found")
 
     def do_POST(self) -> None:
         """
@@ -80,7 +80,7 @@ class RagServer(BaseHTTPRequestHandler):
         try:
             data = json.loads(raw)
         except json.JSONDecodeError:
-            self._send_json_error(400, "JSON malformado")
+            self._send_json_error(400, "Json Invalid format")
             return
 
         if self.path == "/search":
