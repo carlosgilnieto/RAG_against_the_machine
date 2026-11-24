@@ -51,7 +51,7 @@ def index(max_chunk_size: int = 2000,
         FireError: If a validation step or the indexing process
             fails.
     """
-    from src.pipeline import run_index
+    from src.pipeline import run_index, run_update
 
     try:
         max_chunk_size = _validate_int(max_chunk_size, "max_chunk_size",
@@ -422,6 +422,39 @@ def open_server(port: int = 8000,
         print("Server Off")
     finally:
         httpd.server_close()
+
+
+def update(max_chunk_size: int = 2000,
+           data_dir: str = RAW_DATA_DIR,
+           index_dir: str = INDEX_DIR,
+           method: str = "BM25") -> None:
+    from src.pipeline import run_update
+
+    try:
+        max_chunk_size = _validate_int(max_chunk_size, "max_chunk_size",
+                                       250, 2000)
+        data_path = _validate_dir(data_dir)
+        output_path = _validate_dir(index_dir, create=True)
+
+        t0 = time.perf_counter()
+        result = run_update(max_chunk_size=max_chunk_size,
+                            data_path=data_path,
+                            index_path=output_path,
+                            method=method.lower())
+        t1 = time.perf_counter()
+    except RagError as e:
+        raise FireError(str(e))
+
+    if result is None:
+        print(f"Succesfully build index in '{index_dir}'| "
+              f"{time_format('Index Time', t0, t1)}")
+    elif result.is_up_to_date:
+        print("Index is up to date | "
+              f"{time_format('Time', t0, t1)}")
+    else:
+        print(result)
+        print(f"Sucessfully update index in '{index_dir}'| "
+              f"{time_format('Update Time', t0, t1)}")
 
 
 def clear_cache(cache_dir: str = CACHE_DIR) -> None:

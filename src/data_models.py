@@ -203,6 +203,7 @@ class IndexMeta(BaseModel):
     num_chunks: int
     fingerprint: str = ""
 
+
 class ManifestFile(BaseModel):
     """"""
     mtime: float
@@ -210,8 +211,35 @@ class ManifestFile(BaseModel):
     content_hash: str
     chunks: List[Chunk]
 
-class RagManifest(BaseModel):
-    """"""
+
+class ManifestChanges(BaseModel):
+    added: List[str] = Field(default_factory=list)
+    modified: List[str] = Field(default_factory=list)
+    unchanged: List[str] = Field(default_factory=list)
+    deleted: List[str] = Field(default_factory=list)
+
+    @property
+    def is_up_to_date(self):
+        return (len(self.added) == 0 and
+                len(self.modified) == 0 and
+                len(self.deleted) == 0)
+
+    def __str__(self):
+        nb_add = len(self.added)
+        nb_modified = len(self.modified)
+        nb_unchanged = len(self.unchanged)
+        nb_deleted = len(self.deleted)
+        txt = "Index Changes:\n"
+        txt += f"added: {nb_add} files\n" if nb_add != 0 else ""
+        txt += f"modified: {nb_modified} files\n" if nb_modified != 0 else ""
+        txt += (f"unchanged: {nb_unchanged} files\n"
+                if nb_unchanged != 0
+                else "")
+        txt += f"deleted: {nb_deleted} files\n" if nb_deleted != 0 else ""
+        return txt
+
+
+class Manifest(BaseModel):
     manifest_version: int
     chunker_version: int
     max_chunk_size: int
@@ -220,14 +248,13 @@ class RagManifest(BaseModel):
     files: Dict[str, ManifestFile]
 
     def is_stale(self,
-              manifest_v: int,
-              chunker_v: int,
-              max_chunk_size: int,
-              method: str,
-              embedding_model: Optional[str]) -> bool:
-        return (self.chunker_version != chunker_v or 
+                 manifest_v: int,
+                 chunker_v: int,
+                 max_chunk_size: int,
+                 method: str,
+                 embedding_model: Optional[str]) -> bool:
+        return (self.chunker_version != chunker_v or
                 self.manifest_version != manifest_v or
                 self.max_chunk_size != max_chunk_size or
                 self.method != method or
                 self.embedding_model != embedding_model)
-

@@ -14,7 +14,7 @@ T = TypeVar("T")
 ChunkWithSource = Tuple[str, MinimalSource]
 
 
-def make_chunks(paths: List[Path],
+def make_chunks(paths: List[Path | str],
                 max_chunk_size: int) -> Dict[str, List[Chunk]]:
     """
     Read corpus files and split them into chunks.
@@ -38,8 +38,15 @@ def make_chunks(paths: List[Path],
     chunker: Optional[PyChunker | MdChunker] = None
 
     nb_chunks = 0
+    if len(paths) == 0:
+        return {}
     for path in tqdm(paths, desc="Chunking"):
-        file_path = path.as_posix()
+        if isinstance(path, Path):
+            file_path = path.as_posix()
+            suffix = path.suffix
+        else:
+            file_path = path
+            suffix = Path(path).suffix
         with open(file_path, "r", encoding="utf-8") as f:
 
             txt = f.read()
@@ -47,7 +54,7 @@ def make_chunks(paths: List[Path],
                 file_chunks[file_path] = []
                 continue
 
-            if path.suffix == ".py":
+            if suffix == ".py":
                 chunker = PyChunker(txt, path=file_path,
                                     max_chunk_size=max_chunk_size)
             else:
@@ -57,10 +64,10 @@ def make_chunks(paths: List[Path],
                 chunker.chunk()
             except SyntaxError as e:
                 raise RagError(f"{e.args[0]}: "
-                                f"{path} (line: {e.args[1][1]})")
+                               f"{path} (line: {e.args[1][1]})")
             nb_chunks += len(chunker.chunks)
             file_chunks[file_path] = chunker.chunks
-    print(f"Generated {nb_chunks} chunks")
+    print(f"Generated {nb_chunks} new chunks")
     return file_chunks
 
 

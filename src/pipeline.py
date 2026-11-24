@@ -14,7 +14,8 @@ from src.data_models import (MinimalAnswer,
                              StudentSearchResults,
                              StudentSearchResultsAndAnswer,
                              RagDataset,
-                             IndexMeta)
+                             IndexMeta,
+                             ManifestChanges)
 
 from src.files_io import (get_queries,
                           write_model,
@@ -53,7 +54,6 @@ def run_index(max_chunk_size: int,
     """
     from src.chunking import make_chunks
     from src.index_store import build_index
-    from src.manifest import build_manifest, load_manifest
     from src.files_io import search_files
     from src.data_models import Chunk
 
@@ -67,16 +67,9 @@ def run_index(max_chunk_size: int,
 
     if not total_chunks:
         raise RagError("No chunks created")
-    print("Manifest:", True if load_manifest(index_path, max_chunk_size, method)
-                        else None)
-        
+
     build_index(total_chunks, index_path, method)
-    
-    write_model(build_manifest(file_chunks,
-                               max_chunk_size,
-                               method),
-                index_path,
-                "manifest.json")
+
 
 def run_search(question: str,
                k: int,
@@ -390,3 +383,62 @@ def run_answer_dataset(
         save_dir,
         save_name)
     return str(saved_file)
+
+
+def run_update(max_chunk_size: int,
+               data_path: Path,
+               index_path: Path,
+               method: str) -> Optional[ManifestChanges]:
+    from src.chunking import make_chunks
+    from src.index_store import build_index
+    from src.manifest import build_manifest, load_manifest, classify_changes
+    from src.files_io import search_files
+    from src.data_models import Chunk
+
+    corpus_path = search_files(data_path)
+
+    try:
+        manifest = load_manifest(index_path,
+                                 max_chunk_size,
+                                 method)
+    except RagError as e:
+        print("Something wrong happend loading manifest",
+              f"error: {str(e)}",
+              "\nMake a new Index")
+        manifest = None
+
+    if manifest:
+        classify = classify_changes(manifest, corpus_path)
+        if classify.is_up_to_date:
+            return classify
+
+        file_chunks = make_chunks((classify.added + classify.modified),
+                                  max_chunk_size)
+
+        final_chunks: Dict[str, List[Chunk]] = {}
+        for p in corpus_path:
+            path = p.as_posix()
+            final_chunks[path] = (file_chunks[path]
+                                  if path in file_chunks
+                                  else manifest.files[path].chunks)
+    else:
+        final_chunks = make_chunks(corpus_path, max_chunk_size)
+
+    total_chunks: List[Chunk] = []
+    for chunks in final_chunks.values():
+        for c in chunks:
+            total_chunks.append(c)
+    if not total_chunks:
+        raise RagError("No chunks created")
+
+    build_index(total_chunks, index_path, method)
+
+    write_model(build_manifest(final_chunks,
+                               max_chunk_size,
+                               method),
+                index_path,
+                "manifest.json")
+    if manifest:
+        return classify
+    else:
+        return None

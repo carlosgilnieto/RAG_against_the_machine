@@ -10,5 +10,6 @@ if __name__ == "__main__":
         "answer": cli.answer,
         "answer_dataset": cli.answer_dataset,
         "clear_cache": cli.clear_cache,
-        "open_server": cli.open_server
+        "open_server": cli.open_server,
+        "update": cli.update
     })
