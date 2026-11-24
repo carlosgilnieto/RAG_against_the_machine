@@ -381,7 +381,7 @@ class Semantic(BaseIndexer):
 
 
 class Hybrid(BaseIndexer):
-    def __init__(self):
+    def __init__(self) -> None:
         self.bm: Optional[Bm25] = None
         self.semantic: Optional[Semantic] = None
 

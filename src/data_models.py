@@ -219,12 +219,12 @@ class ManifestChanges(BaseModel):
     deleted: List[str] = Field(default_factory=list)
 
     @property
-    def is_up_to_date(self):
+    def is_up_to_date(self) -> bool:
         return (len(self.added) == 0 and
                 len(self.modified) == 0 and
                 len(self.deleted) == 0)
 
-    def __str__(self):
+    def __str__(self) -> str:
         nb_add = len(self.added)
         nb_modified = len(self.modified)
         nb_unchanged = len(self.unchanged)

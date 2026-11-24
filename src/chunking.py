@@ -4,7 +4,7 @@ import re
 from tqdm import tqdm
 from pathlib import Path
 from abc import ABC, abstractmethod
-from typing import List, Dict, Tuple, Optional, Generic, TypeVar
+from typing import List, Dict, Tuple, Optional, Generic, TypeVar, Sequence
 
 from src.data_models import MinimalSource, Chunk
 from src.errors import RagError
@@ -14,7 +14,7 @@ T = TypeVar("T")
 ChunkWithSource = Tuple[str, MinimalSource]
 
 
-def make_chunks(paths: List[Path | str],
+def make_chunks(paths: Sequence[Path | str],
                 max_chunk_size: int) -> Dict[str, List[Chunk]]:
     """
     Read corpus files and split them into chunks.

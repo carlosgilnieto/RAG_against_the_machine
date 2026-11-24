@@ -11,7 +11,7 @@ from src.config import (MANIFEST_V,
                         CHUNKER_V,
                         EMBEDDING_MODEL_NAME)
 
-from src.files_io import read_model, write_model
+from src.files_io import read_model
 from src.errors import RagError
 
 

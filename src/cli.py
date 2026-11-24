@@ -51,7 +51,7 @@ def index(max_chunk_size: int = 2000,
         FireError: If a validation step or the indexing process
             fails.
     """
-    from src.pipeline import run_index, run_update
+    from src.pipeline import run_index
 
     try:
         max_chunk_size = _validate_int(max_chunk_size, "max_chunk_size",
