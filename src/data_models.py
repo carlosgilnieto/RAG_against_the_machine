@@ -205,7 +205,16 @@ class IndexMeta(BaseModel):
 
 
 class ManifestFile(BaseModel):
-    """"""
+    """
+    Store the state and chunks of one corpus file in a manifest.
+
+    Attributes:
+        mtime: Last modification time reported by the file system.
+        size: File size in bytes.
+        content_hash: Hash of the file contents.
+        chunks: Chunks generated from the file.
+    """
+
     mtime: float
     size: int
     content_hash: str
@@ -213,6 +222,16 @@ class ManifestFile(BaseModel):
 
 
 class ManifestChanges(BaseModel):
+    """
+    Classify corpus file changes since the last index build.
+
+    Attributes:
+        added: Paths of files not present in the manifest.
+        modified: Paths of files whose contents changed.
+        unchanged: Paths of files that did not change.
+        deleted: Paths of manifest files missing from the corpus.
+    """
+
     added: List[str] = Field(default_factory=list)
     modified: List[str] = Field(default_factory=list)
     unchanged: List[str] = Field(default_factory=list)
@@ -220,11 +239,24 @@ class ManifestChanges(BaseModel):
 
     @property
     def is_up_to_date(self) -> bool:
+        """
+        Report whether no files were added, modified, or deleted.
+
+        Returns:
+            ``True`` if the index does not need to be updated.
+        """
         return (len(self.added) == 0 and
                 len(self.modified) == 0 and
                 len(self.deleted) == 0)
 
     def __str__(self) -> str:
+        """
+        Return a human-readable summary of the classified changes.
+
+        Returns:
+            A multi-line string with the number of files in each
+            category. Empty categories are omitted.
+        """
         nb_add = len(self.added)
         nb_modified = len(self.modified)
         nb_unchanged = len(self.unchanged)
@@ -240,6 +272,19 @@ class ManifestChanges(BaseModel):
 
 
 class Manifest(BaseModel):
+    """
+    Store the configuration and file state of a persisted index.
+
+    Attributes:
+        manifest_version: Version of the manifest format.
+        chunker_version: Version of the chunking logic.
+        max_chunk_size: Maximum chunk size used to build the index.
+        method: Indexing method used to build the index.
+        embedding_model: Embedding model for semantic and hybrid
+            indexes, or ``None`` for lexical indexes.
+        files: Manifest entries keyed by corpus file path.
+    """
+
     manifest_version: int
     chunker_version: int
     max_chunk_size: int
@@ -253,6 +298,20 @@ class Manifest(BaseModel):
                  max_chunk_size: int,
                  method: str,
                  embedding_model: Optional[str]) -> bool:
+        """
+        Check whether the manifest is incompatible with the current config.
+
+        Args:
+            manifest_v: Current manifest format version.
+            chunker_v: Current chunker version.
+            max_chunk_size: Current maximum chunk size.
+            method: Current indexing method.
+            embedding_model: Current embedding model, or ``None``.
+
+        Returns:
+            ``True`` if any stored setting differs from the current
+            configuration.
+        """
         return (self.chunker_version != chunker_v or
                 self.manifest_version != manifest_v or
                 self.max_chunk_size != max_chunk_size or

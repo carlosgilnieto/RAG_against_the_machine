@@ -42,8 +42,9 @@ def run_index(max_chunk_size: int,
     Args:
         max_chunk_size: Maximum size of each chunk in characters.
         data_path: Directory containing the raw corpus files.
-        output_path: Directory where the index is written.
-        method: Indexing method, either ``"tfidf"`` or ``"bm25"``.
+        index_path: Directory where the index is written.
+        method: Indexing method, one of ``"tf-idf"``, ``"bm25"``,
+            ``"semantic"``, or ``"hybrid"``.
 
     Returns:
         None.
@@ -389,6 +390,28 @@ def run_update(max_chunk_size: int,
                data_path: Path,
                index_path: Path,
                method: str) -> Optional[ManifestChanges]:
+    """
+    Update a persisted index according to the current corpus.
+
+    Loads the manifest and classifies the corpus files. Unchanged
+    files reuse their stored chunks, while added and modified files
+    are rechunked before the index and manifest are rebuilt.
+
+    Args:
+        max_chunk_size: Maximum size of each chunk in characters.
+        data_path: Directory containing the raw corpus files.
+        index_path: Directory containing the persisted index.
+        method: Indexing method, one of ``"tf-idf"``, ``"bm25"``,
+            ``"semantic"``, or ``"hybrid"``.
+
+    Returns:
+        ``None`` when a new index was built, otherwise the classified
+        changes (which may indicate that no update was needed).
+
+    Raises:
+        RagError: If no chunks are generated or the index cannot be
+            built.
+    """
     from src.chunking import make_chunks
     from src.index_store import build_index
     from src.manifest import build_manifest, load_manifest, classify_changes

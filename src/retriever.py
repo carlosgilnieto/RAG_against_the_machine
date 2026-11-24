@@ -6,9 +6,9 @@ from src.data_models import MinimalSource
 
 class Retriever:
     """
-    Resolve lexical index results to source locations.
+    Resolve index results to source locations.
 
-    Wraps a lexical indexer and the list of sources it indexes, so
+    Wraps an indexer and the list of sources it indexes, so
     index positions can be mapped back to ``MinimalSource`` objects.
 
     Attributes:

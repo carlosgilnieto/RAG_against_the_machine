@@ -19,10 +19,10 @@ CAMEL = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 
 class BaseIndexer(ABC):
     """
-    Abstract interface for lexical retrieval indexes.
+    Abstract interface for retrieval indexes.
 
     Subclasses implement fitting, batch search, and persistence for
-    a specific lexical retrieval method.
+    a specific retrieval method.
     """
 
     @abstractmethod
@@ -335,7 +335,24 @@ class Bm25(BaseIndexer):
 
 
 class Semantic(BaseIndexer):
+    """
+    Dense indexer based on sentence embeddings.
+
+    Encodes chunks with a SentenceTransformer model and ranks them by
+    cosine similarity to the query embeddings.
+
+    Attributes:
+        model: Embedding model used to encode documents and queries.
+        embeddings: Encoded document matrix, or ``None`` before fitting.
+    """
+
     def __init__(self) -> None:
+        """
+        Initialize the semantic indexer and load the embedding model.
+
+        The model is selected from ``EMBEDDING_MODEL_NAME`` and the
+        document embeddings are left unset until ``fit`` is called.
+        """
         from sentence_transformers import SentenceTransformer
         from src.config import EMBEDDING_MODEL_NAME
 
@@ -343,10 +360,34 @@ class Semantic(BaseIndexer):
         self.embeddings: Optional[np.ndarray[Any, Any]] = None
 
     def fit(self, corpus: List[str]) -> None:
+        """
+        Encode the corpus into document embeddings.
+
+        Args:
+            corpus: Documents to index.
+
+        Returns:
+            None. The embeddings are stored in ``self.embeddings``.
+        """
         self.embeddings = self.model.encode(corpus,
                                             show_progress_bar=True)
 
     def search_batch(self, queries: List[str], k: int) -> List[List[int]]:
+        """
+        Return the most relevant chunk indices for each query.
+
+        Args:
+            queries: Query texts to search for.
+            k: Number of results to return per query.
+
+        Returns:
+            One list of chunk indices per query, ordered from most
+            to least relevant. Returns empty lists when ``k`` is not
+            positive or the index is not fitted.
+
+        Raises:
+            RagError: If ``queries`` is empty.
+        """
         if queries == []:
             raise RagError("The questions query can't be empty")
         if k <= 0 or self.embeddings is None:
@@ -365,6 +406,18 @@ class Semantic(BaseIndexer):
         return results_vectors
 
     def save(self, directory: Path) -> None:
+        """
+        Persist the document embeddings.
+
+        Args:
+            directory: Directory where the index is written.
+
+        Returns:
+            None.
+
+        Raises:
+            RagError: If the index has not been fitted.
+        """
         if self.embeddings is None:
             raise RagError("Index not fitted")
         directory.mkdir(parents=True, exist_ok=True)
@@ -372,6 +425,18 @@ class Semantic(BaseIndexer):
 
     @classmethod
     def load(cls, directory: Path) -> 'Semantic':
+        """
+        Load document embeddings from a directory.
+
+        Args:
+            directory: Directory containing the persisted index.
+
+        Returns:
+            The loaded semantic indexer.
+
+        Raises:
+            RagError: If the embeddings cannot be read.
+        """
         try:
             indexer = cls()
             indexer.embeddings = np.load(str(directory / "semantic.npy"))
@@ -381,11 +446,35 @@ class Semantic(BaseIndexer):
 
 
 class Hybrid(BaseIndexer):
+    """
+    Hybrid indexer combining BM25 and semantic retrieval.
+
+    Results from both indexes are merged with reciprocal rank fusion,
+    giving twice as much weight to the BM25 ranking.
+
+    Attributes:
+        bm: Fitted BM25 indexer, or ``None`` before fitting.
+        semantic: Fitted semantic indexer, or ``None`` before fitting.
+    """
+
     def __init__(self) -> None:
+        """
+        Initialize the hybrid indexer with empty sub-indexes.
+        """
         self.bm: Optional[Bm25] = None
         self.semantic: Optional[Semantic] = None
 
     def fit(self, corpus: List[str]) -> None:
+        """
+        Fit both the BM25 and semantic indexes on a corpus.
+
+        Args:
+            corpus: Documents to index.
+
+        Returns:
+            None. The fitted indexes are stored in ``self.bm`` and
+            ``self.semantic``.
+        """
         self.bm = Bm25()
         self.bm.fit(corpus)
 
@@ -393,6 +482,24 @@ class Hybrid(BaseIndexer):
         self.semantic.fit(corpus)
 
     def search_batch(self, queries: List[str], k: int) -> List[List[int]]:
+        """
+        Return the most relevant chunk indices for each query.
+
+        Each query is searched with both indexes and the rankings are
+        merged with reciprocal rank fusion using ``HYBRID_C``.
+
+        Args:
+            queries: Query texts to search for.
+            k: Number of results to return per query.
+
+        Returns:
+            One list of chunk indices per query, ordered from most
+            to least relevant. Returns empty lists when ``k`` is not
+            positive or the indexes are not fitted.
+
+        Raises:
+            RagError: If ``queries`` is empty.
+        """
         from src.config import HYBRID_C
         if queries == []:
             raise RagError("The questions query can't be empty")
@@ -421,6 +528,18 @@ class Hybrid(BaseIndexer):
         return final_ranks
 
     def save(self, directory: Path) -> None:
+        """
+        Persist both sub-indexes.
+
+        Args:
+            directory: Directory where the indexes are written.
+
+        Returns:
+            None.
+
+        Raises:
+            RagError: If the indexes have not been fitted.
+        """
         if self.bm is None or self.semantic is None:
             raise RagError("Index not fitted")
         self.bm.save(directory)
@@ -428,6 +547,18 @@ class Hybrid(BaseIndexer):
 
     @classmethod
     def load(cls, directory: Path) -> 'Hybrid':
+        """
+        Load both sub-indexes from a directory.
+
+        Args:
+            directory: Directory containing the persisted indexes.
+
+        Returns:
+            The loaded hybrid indexer.
+
+        Raises:
+            RagError: If either index cannot be read.
+        """
         try:
             indexer = cls()
             indexer.bm = Bm25.load(directory)

@@ -428,6 +428,25 @@ def update(max_chunk_size: int = 2000,
            data_dir: str = RAW_DATA_DIR,
            index_dir: str = INDEX_DIR,
            method: str = "BM25") -> None:
+    """
+    Update an existing index or build a new one.
+
+    Compares the persisted manifest with the current corpus and
+    rechunks only added or modified files. Prints the resulting
+    status and elapsed time.
+
+    Args:
+        max_chunk_size: Maximum size of each chunk in characters.
+        data_dir: Directory containing the raw corpus files.
+        index_dir: Directory containing the persisted index.
+        method: Indexing method used to build or update the index.
+
+    Returns:
+        None. A status message is printed.
+
+    Raises:
+        FireError: If an argument is invalid or the update fails.
+    """
     from src.pipeline import run_update
 
     try:

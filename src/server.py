@@ -16,6 +16,14 @@ from src.pipeline import (run_search,
 
 
 class RagHTTPServer(HTTPServer):
+    """
+    HTTP server that carries the state needed by ``RagServer``.
+
+    Attributes:
+        retriever: Retriever used to resolve search requests.
+        meta: Metadata of the loaded index.
+    """
+
     retriever: Retriever
     meta: IndexMeta
 

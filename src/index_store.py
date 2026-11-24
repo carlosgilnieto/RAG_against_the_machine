@@ -20,7 +20,7 @@ def build_index(chunks: List[Chunk],
                 output_dir: Path,
                 method: str) -> None:
     """
-    Build and persist a lexical index from chunks.
+    Build and persist an index from chunks.
 
     Fits the indexer selected by ``method``, saves it to
     ``output_dir``, and writes the source list and index metadata
@@ -29,7 +29,8 @@ def build_index(chunks: List[Chunk],
     Args:
         chunks: Chunks to index.
         output_dir: Directory where the index files are written.
-        method: Indexing method, either ``"tfidf"`` or ``"bm25"``.
+        method: Indexing method, one of ``"tf-idf"``, ``"bm25"``,
+            ``"semantic"``, or ``"hybrid"``.
 
     Returns:
         None.
