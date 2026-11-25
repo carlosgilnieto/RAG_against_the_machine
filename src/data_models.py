@@ -190,6 +190,13 @@ class Chunk(BaseModel):
 
     @property
     def text_hash(self) -> str:
+        """
+        Return the SHA-256 hash of the indexed text.
+
+        Returns:
+            The hexadecimal digest of ``text_to_index``, used to
+            identify chunks and reuse their embeddings.
+        """
         return sha256(self.text_to_index.encode()).hexdigest()
 
 
@@ -324,6 +331,13 @@ class Manifest(BaseModel):
                 self.embedding_model != embedding_model)
 
     def all_chunks(self) -> List[Chunk]:
+        """
+        Collect the chunks of every file in the manifest.
+
+        Returns:
+            All manifest chunks, ordered by file path and then by
+            their position inside each file.
+        """
         total_chunks: List[Chunk] = []
         for file in self.files.values():
             total_chunks.extend(file.chunks)

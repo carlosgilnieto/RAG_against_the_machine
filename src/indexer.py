@@ -37,7 +37,9 @@ class BaseIndexer(ABC):
 
         Args:
             corpus: Documents to index.
-            previous_embeddings:
+            previous_embeddings: Previously computed embeddings, one
+                per corpus document, or ``None`` to compute them from
+                scratch.
 
         Returns:
             None.
@@ -137,6 +139,8 @@ class TfIdf(BaseIndexer):
 
         Args:
             corpus: Documents to index.
+            previous_embeddings: Accepted for interface compatibility
+                with other indexers and ignored by TF-IDF.
 
         Returns:
             None. The fitted matrix is stored in ``self.matrix``.
@@ -261,6 +265,8 @@ class Bm25(BaseIndexer):
 
         Args:
             corpus: Documents to index.
+            previous_embeddings: Accepted for interface compatibility
+                with other indexers and ignored by BM25.
 
         Returns:
             None. The fitted index is stored in ``self.bm``.
@@ -353,7 +359,7 @@ class Semantic(BaseIndexer):
 
     Attributes:
         model: Embedding model used to encode documents and queries.
-        previous_embeddings: Encoded document matrix, or ``None`` before fitting.
+        embeddings: Encoded document matrix, or ``None`` before fitting.
     """
 
     def __init__(self) -> None:
@@ -373,13 +379,24 @@ class Semantic(BaseIndexer):
             corpus: List[str],
             previous_embeddings: Optional[List[EmbeddingRow]] = None) -> None:
         """
-        Encode the corpus into document previous_embeddings.
+        Encode the corpus into document embeddings.
+
+        When previous embeddings are supplied, the ones that are not
+        ``None`` are reused and only missing documents are encoded
+        again.
 
         Args:
             corpus: Documents to index.
+            previous_embeddings: Previously computed embeddings, one
+                per corpus document, where ``None`` marks a document
+                that must be encoded again.
 
         Returns:
-            None. The previous_embeddings are stored in ``self.embeddings``.
+            None. The embeddings are stored in ``self.embeddings``.
+
+        Raises:
+            RagError: If the number of previous embeddings does not
+                match the corpus size.
         """
         if previous_embeddings is None:
             self.embeddings = self.model.encode(corpus,
@@ -387,8 +404,10 @@ class Semantic(BaseIndexer):
             return
         if len(previous_embeddings) != len(corpus):
             raise RagError("Error missaligned corpus with previous embeddings")
-        if all(emb is not None for emb in previous_embeddings):
-            self.embeddings = np.vstack(previous_embeddings)
+        rows: List[NDArray[Any]] = [emb for emb in previous_embeddings
+                                    if emb is not None]
+        if len(rows) == len(previous_embeddings):
+            self.embeddings = np.vstack(rows)
             return
         # Corpus que hay que volver a sacar
         corpus_to_fit = [text
@@ -397,7 +416,7 @@ class Semantic(BaseIndexer):
         encode_embeddings = self.model.encode(corpus_to_fit,
                                               show_progress_bar=True)
         new_embeddings = iter(encode_embeddings)
-        rows: List[NDArray[Any]] = []
+        rows = []
         for previous in previous_embeddings:
             if previous is not None:
                 rows.append(previous)
@@ -506,6 +525,8 @@ class Hybrid(BaseIndexer):
 
         Args:
             corpus: Documents to index.
+            previous_embeddings: Previously computed embeddings, one
+                per corpus document, forwarded to the semantic index.
 
         Returns:
             None. The fitted indexes are stored in ``self.bm`` and

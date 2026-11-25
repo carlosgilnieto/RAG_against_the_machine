@@ -36,6 +36,9 @@ def build_index(chunks: List[Chunk],
         output_dir: Directory where the index files are written.
         method: Indexing method, one of ``"tf-idf"``, ``"bm25"``,
             ``"semantic"``, or ``"hybrid"``.
+        previous_embeddings: Previously computed embeddings keyed by
+            chunk text hash, or ``None`` to compute all embeddings
+            from scratch.
 
     Returns:
         None.
@@ -43,7 +46,6 @@ def build_index(chunks: List[Chunk],
     Raises:
         RagError: If ``method`` is not a supported indexer.
     """
-    print(f"Previous_embeddings=", False if previous_embeddings is None else True)
     try:
         indexer = INDEXERS[method]()
     except KeyError:

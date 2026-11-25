@@ -50,9 +50,28 @@ def build_manifest_file(file_path: Path, chunks: List[Chunk]) -> ManifestFile:
 
 
 class ManifestStore():
+    """
+    Manage the manifest of a persisted index.
+
+    Wraps an index directory and its manifest, and provides helpers to
+    load, save, compare, and reuse the files and embeddings of a
+    previous index build.
+
+    Attributes:
+        index_dir: Directory containing the persisted index.
+        manifest: Manifest describing the previous index build.
+    """
+
     manifest: Manifest
 
     def __init__(self, index_dir: Path, manifest: Manifest) -> None:
+        """
+        Initialize the manifest store.
+
+        Args:
+            index_dir: Directory containing the persisted index.
+            manifest: Manifest describing the previous index build.
+        """
         self.index_dir: Path = index_dir
         self.manifest = manifest
 
@@ -65,14 +84,14 @@ class ManifestStore():
         Load the manifest and check whether the index configuration changed.
 
         Args:
-            index_path: Directory containing the manifest file.
+            index_dir: Directory containing the manifest file.
             max_chunk_size: Expected maximum chunk size.
             method: Expected indexing method.
 
         Returns:
-            The loaded manifest, or ``None`` if the manifest version,
-            chunker version, chunk size, method, or embedding model does
-            not match the current configuration.
+            The loaded manifest store, or ``None`` if the manifest
+            version, chunker version, chunk size, method, or embedding
+            model does not match the current configuration.
 
         Raises:
             RagError: If the manifest cannot be read or validated.
@@ -93,6 +112,23 @@ class ManifestStore():
              file_chunks: Dict[str, List[Chunk]],
              max_chunk_size: int,
              method: str) -> None:
+        """
+        Build and write the manifest for an index build.
+
+        Args:
+            index_dir: Directory where the manifest file is written.
+            file_chunks: Chunks generated for each corpus file, keyed
+                by file path.
+            max_chunk_size: Maximum chunk size used for the build.
+            method: Indexing method used for the build.
+
+        Returns:
+            None. The manifest is written to ``index_dir``.
+
+        Raises:
+            RagError: If a file's metadata cannot be read or the
+                manifest cannot be written.
+        """
         files: Dict[str,
                     ManifestFile] = {path: build_manifest_file(Path(path),
                                                                chunks)
@@ -117,7 +153,6 @@ class ManifestStore():
         using their path, modification time, size, and content hash.
 
         Args:
-            manifest: Manifest of the previous index build.
             corpus_paths: Paths of the files currently in the corpus.
 
         Returns:
@@ -155,6 +190,17 @@ class ManifestStore():
         return changes
 
     def is_embeddings_reusable(self) -> bool:
+        """
+        Check whether the persisted embeddings match the manifest.
+
+        The embeddings are reusable when the stored embedding matrix
+        has one row per chunk and its fingerprint matches the current
+        manifest chunks and method.
+
+        Returns:
+            ``True`` if the persisted embeddings can be reused,
+            otherwise ``False``.
+        """
         from src.hashing import compute_fingerprint
 
         try:
@@ -177,6 +223,16 @@ class ManifestStore():
         return True
 
     def embeddings_map(self) -> Dict[str, NDArray[Any]]:
+        """
+        Map each chunk hash to its previously computed embedding.
+
+        Returns:
+            A dictionary mapping chunk text hashes to their stored
+            embedding vectors.
+
+        Raises:
+            RagError: If the persisted embeddings cannot be loaded.
+        """
         try:
             old_embeddings = np.load(self.index_dir / "semantic.npy")
         except Exception as e:

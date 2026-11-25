@@ -31,6 +31,15 @@ def compute_fingerprint(chunks: List[Chunk], method: str) -> str:
 
 
 def sha256_text(text: str) -> str:
+    """
+    Compute the SHA-256 hash of a text.
+
+    Args:
+        text: Text to hash, encoded as UTF-8.
+
+    Returns:
+        The hexadecimal SHA-256 digest of the text.
+    """
     return sha256(text.encode()).hexdigest()
 
 
