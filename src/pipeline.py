@@ -44,7 +44,7 @@ def run_index(max_chunk_size: int,
         max_chunk_size: Maximum size of each chunk in characters.
         data_path: Directory containing the raw corpus files.
         index_path: Directory where the index is written.
-        method: Indexing method, one of ``"tf-idf"``, ``"bm25"``,
+        method: Indexing method, one of ``"bm25"``,
             ``"semantic"``, or ``"hybrid"``.
 
     Returns:
@@ -57,6 +57,7 @@ def run_index(max_chunk_size: int,
     from src.chunking import make_chunks
     from src.index_store import build_index
     from src.files_io import search_files
+    from src.manifest import ManifestStore
     from src.data_models import Chunk
 
     corpus_paths = search_files(data_path)
@@ -71,6 +72,7 @@ def run_index(max_chunk_size: int,
         raise RagError("No chunks created")
 
     build_index(total_chunks, index_path, method)
+    ManifestStore.save(index_path, file_chunks, max_chunk_size, method)
 
 
 def run_search(question: str,
@@ -402,7 +404,7 @@ def run_update(max_chunk_size: int,
         max_chunk_size: Maximum size of each chunk in characters.
         data_path: Directory containing the raw corpus files.
         index_path: Directory containing the persisted index.
-        method: Indexing method, one of ``"tf-idf"``, ``"bm25"``,
+        method: Indexing method, one of ``"bm25"``,
             ``"semantic"``, or ``"hybrid"``.
 
     Returns:

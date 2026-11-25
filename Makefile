@@ -1,18 +1,6 @@
 -include	.env
 export
 
-# ====== Style ==========
-# Colors
-RED		:= \033[91m
-GREY    := \033[90m
-WHITE   := \033[37m
-BOLD    := \033[1m
-WARNING := \033[93m
-OK		:= \033[92m
-RESET   := \033[0m
-# ======================
-
-
 # === General ===
 PYTHON = uv run python -m
 MAIN = src
@@ -32,35 +20,11 @@ SIZE = 2000
 METHOD = BM25
 K = 10
 QUESTION = "What activation formats does the fused batched MoE layer return in vLLM?"
+ARGS =
 
 all: install
 
 run: index search_dataset evaluate
-
-index:
-	@$(PYTHON) $(MAIN) index --max_chunk_size $(SIZE) --method $(METHOD)
-
-search:
-	@$(PYTHON) $(MAIN) search $(QUESTION) --k $(K)
-
-
-search-dataset: search-dataset-docs search-dataset-code
-
-search-dataset-docs: #clean-tests
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_docs_public.json" --k $(K) --save_directory "data/output/search_results/UnansweredQuestions"
-
-search-dataset-code: #clean-tests
-	@$(PYTHON) $(MAIN) search_dataset --dataset_path "data/datasets/UnansweredQuestions/dataset_code_public.json" --k $(K) --save_directory "data/output/search_results/UnansweredQuestions"
-
-
-evaluate: evaluate-docs evaluate-code
-
-evaluate-docs: search-dataset-docs
-	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/search_results/UnansweredQuestions/dataset_docs_public.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_docs_public.json"
-
-evaluate-code: search-dataset-code
-	@$(PYTHON) $(MAIN) evaluate --student_search_results_path "data/output/search_results/UnansweredQuestions/dataset_code_public.json" --dataset_path "data/datasets/AnsweredQuestions/dataset_code_public.json"
-
 
 install:
 # Create a symbolic link to the .venv in sgoinfre
@@ -89,6 +53,8 @@ clean:
 	@find . -type d -name "__pycache__" | xargs rm -rf
 	@echo "$(OK)Deleted python & mypy cache files$(RESET)"
 
+debug:
+	@$(PYTHON) pdb -m $(MAIN) $(ARGS)
 
 clean-all: clean clean-files clean-venv
 
@@ -109,4 +75,4 @@ clean-venv: clean-uv-cache
 	@echo "$(OK)Deleted .venv$(RESET)"
 
 
-.PHONY = run install lint clean clean-uv-cache clean-venv debug-env
+.PHONY = run install lint lint-strcit clean debug clean-all clean.files clean-uv-cache clean-venv

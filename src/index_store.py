@@ -7,13 +7,12 @@ from src.data_models import (SourceFile,
                              Chunk,
                              IndexMeta)
 from src.files_io import write_model, read_model
-from src.indexer import (BaseIndexer, TfIdf, Bm25, Semantic, Hybrid,
+from src.indexer import (BaseIndexer, Bm25, Semantic, Hybrid,
                          EmbeddingRow)
 from src.retriever import Retriever
 from src.hashing import compute_fingerprint
 
-INDEXERS: Dict[str, Type[BaseIndexer]] = {"tf-idf": TfIdf,
-                                          "bm25": Bm25,
+INDEXERS: Dict[str, Type[BaseIndexer]] = {"bm25": Bm25,
                                           "semantic": Semantic,
                                           "hybrid": Hybrid}
 
@@ -34,7 +33,7 @@ def build_index(chunks: List[Chunk],
     Args:
         chunks: Chunks to index.
         output_dir: Directory where the index files are written.
-        method: Indexing method, one of ``"tf-idf"``, ``"bm25"``,
+        method: Indexing method, one of , ``"bm25"``,
             ``"semantic"``, or ``"hybrid"``.
         previous_embeddings: Previously computed embeddings keyed by
             chunk text hash, or ``None`` to compute all embeddings
@@ -50,7 +49,7 @@ def build_index(chunks: List[Chunk],
         indexer = INDEXERS[method]()
     except KeyError:
         raise RagError("invalid index_mode only: "
-                       "TF-IDF | BM25 | Semantic | Hybrid")
+                       "BM25 | Semantic | Hybrid")
 
     text_to_index: List[str] = []
     reused_embeddings: List[EmbeddingRow] = []
@@ -92,7 +91,7 @@ def load_index(data_dir: Path) -> Retriever:
     try:
         indexer = INDEXERS[index_meta.method].load(data_dir)
     except KeyError:
-        raise RagError("Invalid index_mode only: TF-IDF or BM25")
+        raise RagError("Invalid index_mode only: BM25 | SEMANTIC | HYBRID")
     except RagError as e:
         raise RagError(f"{e}. Rebuild the index with the 'index' command")
 
