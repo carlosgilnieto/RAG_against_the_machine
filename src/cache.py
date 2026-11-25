@@ -1,4 +1,3 @@
-import hashlib
 import re
 
 from typing import List, Optional, Type
@@ -6,34 +5,12 @@ from pathlib import Path
 
 
 from src.errors import RagError
-from src.data_models import MinimalSource, Chunk
+from src.hashing import sha256_text
+from src.data_models import MinimalSource
 from src.config import CACHE_DIR
 from src.files_io import write_model, read_model, M
 
 cache_files = re.compile(r"^[0-9a-f]{64}\.(json|tmp)$")
-
-
-def get_hash(chunks: List[Chunk], method: str) -> str:
-    """
-    Compute a fingerprint of a chunk list and indexing method.
-
-    Args:
-        chunks: Chunks included in the fingerprint.
-        method: Indexing method used to build the index.
-
-    Returns:
-        A SHA-256 hexadecimal digest derived from the method name
-        and each chunk's indexed text and source span.
-    """
-    hash = hashlib.sha256()
-    hash.update(method.encode())
-    for chunk in chunks:
-        hash.update(b"\x00")
-        hash.update(chunk.text_to_index.encode())
-        src = chunk.source
-        hash.update(f"|{src.file_path}|{src.first_character_index}|"
-                    f"{src.last_character_index}".encode())
-    return hash.hexdigest()
 
 
 def normalize_question(question: str) -> str:
@@ -67,7 +44,7 @@ def make_search_key(question: str,
         A SHA-256 hexadecimal key derived from the arguments.
     """
     text = f"{normalize_question(question)}|{k}|{method}|{fingerprint}"
-    return hashlib.sha256(text.encode()).hexdigest()
+    return sha256_text(text)
 
 
 def make_answer_key(question: str,
@@ -96,7 +73,7 @@ def make_answer_key(question: str,
     )
     text = (f"{normalize_question(question)}|{sources_text}|{max_src}"
             f"|{model_name}|{prompt_version}")
-    return hashlib.sha256(text.encode()).hexdigest()
+    return sha256_text(text)
 
 
 def read_cache(

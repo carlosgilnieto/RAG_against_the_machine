@@ -1,7 +1,8 @@
+from numpy.typing import NDArray
 from tqdm import tqdm
 from pathlib import Path
 
-from typing import List, Tuple, Dict, Optional, TYPE_CHECKING
+from typing import List, Tuple, Dict, Optional, Any, TYPE_CHECKING
 if TYPE_CHECKING:
     from src.generator import Generator
 
@@ -421,15 +422,16 @@ def run_update(max_chunk_size: int,
     corpus_paths = search_files(data_path)
 
     try:
-        manifest = ManifestStore.load(index_path, max_chunk_size, method)
+        store = ManifestStore.load(index_path, max_chunk_size, method)
     except RagError as e:
         print("Something wrong happend loading manifest",
               f"error: {str(e)}",
               "\nMake a new Index")
-        manifest = None
+        store = None
 
-    if manifest:
-        classify = manifest.classify(corpus_paths)
+    map: Optional[Dict[str, NDArray[Any]]] = None
+    if store:
+        classify = store.classify(corpus_paths)
 
         if classify.is_up_to_date:
             return classify
@@ -442,10 +444,11 @@ def run_update(max_chunk_size: int,
             path = p.as_posix()
             final_chunks[path] = (file_chunks[path]
                                   if path in file_chunks
-                                  else manifest.manifest.files[path].chunks)
-
+                                  else store.manifest.files[path].chunks)
         if method in ['semantic', 'hybrid']:
-            print(manifest.is_embeddings_reusable())
+            if store.is_embeddings_reusable():
+                map = store.embeddings_map()
+                chunks = store.manifest.all_chunks()
 
     else:
         final_chunks = make_chunks(corpus_paths, max_chunk_size)
@@ -457,10 +460,15 @@ def run_update(max_chunk_size: int,
     if not total_chunks:
         raise RagError("No chunks created")
 
-    # build_index(total_chunks, index_path, method)
+    build_index(total_chunks,
+                index_path,
+                method,
+                (map
+                 if map is not None
+                 else None))
 
-    if manifest:
-        manifest.save(index_path, final_chunks, max_chunk_size, method)
+    ManifestStore.save(index_path, final_chunks, max_chunk_size, method)
+    if store:
         return classify
     else:
         return None

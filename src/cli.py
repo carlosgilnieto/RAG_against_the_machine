@@ -190,8 +190,8 @@ def search_dataset(dataset_path: str,
           f"{time_format('Search Time', t0, t1)}")
 
 
-def evaluate(student_search_results_path: str = STUDENT_RESULT_PATH,
-             dataset_path: str = DATASET_PATH) -> None:
+def evaluate(student_search_results_path: str,
+             dataset_path: str) -> None:
     """
     Evaluate search results against a ground-truth dataset.
 

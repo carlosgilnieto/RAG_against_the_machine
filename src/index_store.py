@@ -1,14 +1,16 @@
+from numpy.typing import NDArray
 from pathlib import Path
-from typing import List, Dict, Type
+from typing import List, Dict, Type, Optional, Any
 
 from src.errors import RagError
 from src.data_models import (SourceFile,
                              Chunk,
                              IndexMeta)
-from src.cache import get_hash
 from src.files_io import write_model, read_model
-from src.indexer import BaseIndexer, TfIdf, Bm25, Semantic, Hybrid
+from src.indexer import (BaseIndexer, TfIdf, Bm25, Semantic, Hybrid,
+                         EmbeddingRow)
 from src.retriever import Retriever
+from src.hashing import compute_fingerprint
 
 INDEXERS: Dict[str, Type[BaseIndexer]] = {"tf-idf": TfIdf,
                                           "bm25": Bm25,
@@ -18,7 +20,10 @@ INDEXERS: Dict[str, Type[BaseIndexer]] = {"tf-idf": TfIdf,
 
 def build_index(chunks: List[Chunk],
                 output_dir: Path,
-                method: str) -> None:
+                method: str,
+                previous_embeddings: Optional[
+                    Dict[str, NDArray[Any]]
+                    ] = None) -> None:
     """
     Build and persist an index from chunks.
 
@@ -38,24 +43,31 @@ def build_index(chunks: List[Chunk],
     Raises:
         RagError: If ``method`` is not a supported indexer.
     """
-    source_file = SourceFile(sources=[c.source
-                                      for c in chunks])
-    text_to_index = [c.text_to_index
-                     for c in chunks]
-
+    print(f"Previous_embeddings=", False if previous_embeddings is None else True)
     try:
         indexer = INDEXERS[method]()
     except KeyError:
         raise RagError("invalid index_mode only: "
                        "TF-IDF | BM25 | Semantic | Hybrid")
 
-    indexer.fit(text_to_index)
+    text_to_index: List[str] = []
+    reused_embeddings: List[EmbeddingRow] = []
+    for c in chunks:
+        text_to_index.append(c.text_to_index)
+        if previous_embeddings is not None:
+            reused_embeddings.append(previous_embeddings.get(c.text_hash))
+
+    indexer.fit(text_to_index,
+                reused_embeddings if previous_embeddings is not None
+                else None)
     indexer.save(output_dir)
 
+    source_file = SourceFile(sources=[c.source
+                                      for c in chunks])
     write_model(source_file, output_dir, "sources.json")
     write_model(IndexMeta(method=method,
                           num_chunks=len(chunks),
-                          fingerprint=get_hash(chunks, method)),
+                          fingerprint=compute_fingerprint(chunks, method)),
                 output_dir, "meta.json")
 
 

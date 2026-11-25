@@ -3,8 +3,9 @@ import bm25s
 import re
 
 import numpy as np
+from numpy.typing import NDArray
 from abc import ABC, abstractmethod
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Any, TypeAlias
 from pathlib import Path
 
 from scipy.sparse import spmatrix
@@ -16,6 +17,8 @@ from src.errors import RagError
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 CAMEL = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 
+EmbeddingRow: TypeAlias = Optional[NDArray[Any]]
+
 
 class BaseIndexer(ABC):
     """
@@ -26,12 +29,15 @@ class BaseIndexer(ABC):
     """
 
     @abstractmethod
-    def fit(self, corpus: List[str]) -> None:
+    def fit(self,
+            corpus: List[str],
+            previous_embeddings: Optional[List[EmbeddingRow]] = None) -> None:
         """
         Fit the index on a corpus.
 
         Args:
             corpus: Documents to index.
+            previous_embeddings:
 
         Returns:
             None.
@@ -123,7 +129,9 @@ class TfIdf(BaseIndexer):
 
         self.matrix: Optional[spmatrix] = None
 
-    def fit(self, corpus: List[str]) -> None:
+    def fit(self,
+            corpus: List[str],
+            previous_embeddings: Optional[List[EmbeddingRow]] = None) -> None:
         """
         Fit the vectorizer and build the document matrix.
 
@@ -242,7 +250,9 @@ class Bm25(BaseIndexer):
         self.token_pattern: str = r"[A-Za-z]+|\d+"
         self.stopwords: str = "en"
 
-    def fit(self, corpus: List[str]) -> None:
+    def fit(self,
+            corpus: List[str],
+            previous_embeddings: Optional[List[EmbeddingRow]] = None) -> None:
         """
         Fit the BM25 index on a corpus.
 
@@ -336,14 +346,14 @@ class Bm25(BaseIndexer):
 
 class Semantic(BaseIndexer):
     """
-    Dense indexer based on sentence embeddings.
+    Dense indexer based on sentence previous_embeddings.
 
     Encodes chunks with a SentenceTransformer model and ranks them by
-    cosine similarity to the query embeddings.
+    cosine similarity to the query previous_embeddings.
 
     Attributes:
         model: Embedding model used to encode documents and queries.
-        embeddings: Encoded document matrix, or ``None`` before fitting.
+        previous_embeddings: Encoded document matrix, or ``None`` before fitting.
     """
 
     def __init__(self) -> None:
@@ -351,7 +361,7 @@ class Semantic(BaseIndexer):
         Initialize the semantic indexer and load the embedding model.
 
         The model is selected from ``EMBEDDING_MODEL_NAME`` and the
-        document embeddings are left unset until ``fit`` is called.
+        document previous_embeddings are left unset until ``fit`` is called.
         """
         from sentence_transformers import SentenceTransformer
         from src.config import EMBEDDING_MODEL_NAME
@@ -359,18 +369,42 @@ class Semantic(BaseIndexer):
         self.model = SentenceTransformer(EMBEDDING_MODEL_NAME)
         self.embeddings: Optional[np.ndarray[Any, Any]] = None
 
-    def fit(self, corpus: List[str]) -> None:
+    def fit(self,
+            corpus: List[str],
+            previous_embeddings: Optional[List[EmbeddingRow]] = None) -> None:
         """
-        Encode the corpus into document embeddings.
+        Encode the corpus into document previous_embeddings.
 
         Args:
             corpus: Documents to index.
 
         Returns:
-            None. The embeddings are stored in ``self.embeddings``.
+            None. The previous_embeddings are stored in ``self.embeddings``.
         """
-        self.embeddings = self.model.encode(corpus,
-                                            show_progress_bar=True)
+        if previous_embeddings is None:
+            self.embeddings = self.model.encode(corpus,
+                                                show_progress_bar=True)
+            return
+        if len(previous_embeddings) != len(corpus):
+            raise RagError("Error missaligned corpus with previous embeddings")
+        if all(emb is not None for emb in previous_embeddings):
+            self.embeddings = np.vstack(previous_embeddings)
+            return
+        # Corpus que hay que volver a sacar
+        corpus_to_fit = [text
+                         for i, text in enumerate(corpus)
+                         if previous_embeddings[i] is None]
+        encode_embeddings = self.model.encode(corpus_to_fit,
+                                              show_progress_bar=True)
+        new_embeddings = iter(encode_embeddings)
+        rows: List[NDArray[Any]] = []
+        for previous in previous_embeddings:
+            if previous is not None:
+                rows.append(previous)
+            else:
+                rows.append(next(new_embeddings))
+        print(f"index {len(encode_embeddings)}/{len(previous_embeddings)}")
+        self.embeddings = np.vstack(rows)
 
     def search_batch(self, queries: List[str], k: int) -> List[List[int]]:
         """
@@ -464,7 +498,9 @@ class Hybrid(BaseIndexer):
         self.bm: Optional[Bm25] = None
         self.semantic: Optional[Semantic] = None
 
-    def fit(self, corpus: List[str]) -> None:
+    def fit(self,
+            corpus: List[str],
+            previous_embeddings: Optional[List[EmbeddingRow]] = None) -> None:
         """
         Fit both the BM25 and semantic indexes on a corpus.
 
@@ -479,7 +515,7 @@ class Hybrid(BaseIndexer):
         self.bm.fit(corpus)
 
         self.semantic = Semantic()
-        self.semantic.fit(corpus)
+        self.semantic.fit(corpus, previous_embeddings)
 
     def search_batch(self, queries: List[str], k: int) -> List[List[int]]:
         """

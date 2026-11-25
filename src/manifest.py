@@ -1,6 +1,5 @@
 import numpy as np
 from numpy.typing import NDArray
-from hashlib import sha256
 from pathlib import Path
 from typing import List, Dict, Optional, Any
 
@@ -17,6 +16,7 @@ from src.config import (MANIFEST_V,
                         MANIFEST,
                         SEMANTIC_INDEX)
 
+from src.hashing import sha256_files
 from src.files_io import read_model, write_model
 from src.errors import RagError
 
@@ -45,28 +45,8 @@ def build_manifest_file(file_path: Path, chunks: List[Chunk]) -> ManifestFile:
 
     return ManifestFile(mtime=mtime,
                         size=size,
-                        content_hash=file_hash(file_path),
+                        content_hash=sha256_files(file_path),
                         chunks=chunks)
-
-
-def file_hash(file_path: Path) -> str:
-    """
-    Compute the SHA-256 hash of a file's contents.
-
-    Args:
-        file_path: Path to the file to hash.
-
-    Returns:
-        The hexadecimal SHA-256 digest of the file contents.
-
-    Raises:
-        RagError: If the file cannot be read.
-    """
-    try:
-        content = file_path.read_bytes()
-    except OSError as e:
-        raise RagError(str(e)) from e
-    return sha256(content).hexdigest()
 
 
 class ManifestStore():
@@ -166,7 +146,7 @@ class ManifestStore():
                     file_st.st_size == manifest_file.size):
                 changes.unchanged.append(key)
                 continue
-            if file_hash(path) == manifest_file.content_hash:
+            if sha256_files(path) == manifest_file.content_hash:
                 changes.unchanged.append(key)
             else:
                 changes.modified.append(key)
@@ -175,7 +155,7 @@ class ManifestStore():
         return changes
 
     def is_embeddings_reusable(self) -> bool:
-        from src.cache import get_hash
+        from src.hashing import compute_fingerprint
 
         try:
             embeddings = np.load(self.index_dir / SEMANTIC_INDEX)
@@ -189,8 +169,10 @@ class ManifestStore():
         total_chunks = self.manifest.all_chunks()
         if embeddings.shape[0] != len(total_chunks):
             return False
-        if meta.fingerprint != get_hash(total_chunks,
-                                        self.manifest.method):
+        # meta.fingerprint se genera con de la mimsma manera
+        # al crear meta.json (index_store.py linea 58)
+        if meta.fingerprint != compute_fingerprint(total_chunks,
+                                                   self.manifest.method):
             return False
         return True
 
