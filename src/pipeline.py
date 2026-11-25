@@ -414,16 +414,14 @@ def run_update(max_chunk_size: int,
     """
     from src.chunking import make_chunks
     from src.index_store import build_index
-    from src.manifest import build_manifest, load_manifest, classify_changes
+    from src.manifest import ManifestStore
     from src.files_io import search_files
     from src.data_models import Chunk
 
-    corpus_path = search_files(data_path)
+    corpus_paths = search_files(data_path)
 
     try:
-        manifest = load_manifest(index_path,
-                                 max_chunk_size,
-                                 method)
+        manifest = ManifestStore.load(index_path, max_chunk_size, method)
     except RagError as e:
         print("Something wrong happend loading manifest",
               f"error: {str(e)}",
@@ -431,7 +429,8 @@ def run_update(max_chunk_size: int,
         manifest = None
 
     if manifest:
-        classify = classify_changes(manifest, corpus_path)
+        classify = manifest.classify(corpus_paths)
+
         if classify.is_up_to_date:
             return classify
 
@@ -439,13 +438,17 @@ def run_update(max_chunk_size: int,
                                   max_chunk_size)
 
         final_chunks: Dict[str, List[Chunk]] = {}
-        for p in corpus_path:
+        for p in corpus_paths:
             path = p.as_posix()
             final_chunks[path] = (file_chunks[path]
                                   if path in file_chunks
-                                  else manifest.files[path].chunks)
+                                  else manifest.manifest.files[path].chunks)
+
+        if method in ['semantic', 'hybrid']:
+            print(manifest.is_embeddings_reusable())
+
     else:
-        final_chunks = make_chunks(corpus_path, max_chunk_size)
+        final_chunks = make_chunks(corpus_paths, max_chunk_size)
 
     total_chunks: List[Chunk] = []
     for chunks in final_chunks.values():
@@ -454,14 +457,10 @@ def run_update(max_chunk_size: int,
     if not total_chunks:
         raise RagError("No chunks created")
 
-    build_index(total_chunks, index_path, method)
+    # build_index(total_chunks, index_path, method)
 
-    write_model(build_manifest(final_chunks,
-                               max_chunk_size,
-                               method),
-                index_path,
-                "manifest.json")
     if manifest:
+        manifest.save(index_path, final_chunks, max_chunk_size, method)
         return classify
     else:
         return None

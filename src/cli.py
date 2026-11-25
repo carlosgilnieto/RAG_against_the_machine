@@ -516,10 +516,10 @@ def time_format(title: str, t0: float, t1: float) -> str:
     """
     elapsed = t1 - t0
     if elapsed < 0.1:
-        value = f"{elapsed * 1000:2f}ms"
+        value = f"{elapsed * 1000:.2f}ms"
     elif elapsed < 60:
         value = f"{elapsed:.2f}s"
     else:
         minutes, seconds = divmod(elapsed, 60)
-        value = f"{int(minutes)}:{int(seconds)}m"
+        value = f"{int(minutes)}:{int(seconds):2d}m"
     return f"{title}: {value}"

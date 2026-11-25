@@ -1,4 +1,5 @@
 import uuid
+from hashlib import sha256
 
 from pydantic import BaseModel, Field
 from typing import List, Dict, Optional
@@ -187,6 +188,10 @@ class Chunk(BaseModel):
                     self.text)
         return self.text
 
+    @property
+    def text_hash(self) -> str:
+        return sha256(self.text_to_index.encode()).hexdigest()
+
 
 class IndexMeta(BaseModel):
     """
@@ -262,12 +267,12 @@ class ManifestChanges(BaseModel):
         nb_unchanged = len(self.unchanged)
         nb_deleted = len(self.deleted)
         txt = "Index Changes:\n"
-        txt += f"added: {nb_add} files\n" if nb_add != 0 else ""
-        txt += f"modified: {nb_modified} files\n" if nb_modified != 0 else ""
-        txt += (f"unchanged: {nb_unchanged} files\n"
+        txt += f" Added: {nb_add} files\n" if nb_add != 0 else ""
+        txt += f" Modified: {nb_modified} files\n" if nb_modified != 0 else ""
+        txt += (f" Unchanged: {nb_unchanged} files\n"
                 if nb_unchanged != 0
                 else "")
-        txt += f"deleted: {nb_deleted} files\n" if nb_deleted != 0 else ""
+        txt += f" Deleted: {nb_deleted} files\n" if nb_deleted != 0 else ""
         return txt
 
 
@@ -317,3 +322,9 @@ class Manifest(BaseModel):
                 self.max_chunk_size != max_chunk_size or
                 self.method != method or
                 self.embedding_model != embedding_model)
+
+    def all_chunks(self) -> List[Chunk]:
+        total_chunks: List[Chunk] = []
+        for file in self.files.values():
+            total_chunks.extend(file.chunks)
+        return total_chunks
