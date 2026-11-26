@@ -120,7 +120,6 @@ def search(question: str,
                       else Path())
 
         t0 = time.perf_counter()
-        # retriever = load_index(index_path)
         sources, msg = run_search(question=question,
                                   k=k,
                                   index_path=index_path,
@@ -273,7 +272,6 @@ def answer(question: str,
         max_src = _validate_int(max_src, "max_src",
                                 min_value=1, max_value=k)
 
-        # retriever = load_index(index_path)
         t0 = time.perf_counter()
 
         sources, msg = run_search(
@@ -289,10 +287,6 @@ def answer(question: str,
 
         print(f"Search Cache Status: {msg} | "
               f"{time_format('Search Time', t0, t1)}")
-
-        # from src.generator import Generator
-
-        # generator = Generator(model_name=model_name, max_src=max_src)
 
         result, msg = run_answer(
             question=question,

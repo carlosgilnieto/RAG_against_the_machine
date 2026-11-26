@@ -59,7 +59,6 @@ def run_index(max_chunk_size: int,
     from src.chunking import make_chunks
     from src.index_store import build_index
     from src.files_io import search_files
-    from src.manifest import ManifestStore
     from src.data_models import Chunk
 
     corpus_paths = search_files(data_path)
@@ -74,7 +73,6 @@ def run_index(max_chunk_size: int,
         raise RagError("No chunks created")
 
     build_index(total_chunks, index_path, method)
-    ManifestStore.save(index_path, file_chunks, max_chunk_size, method)
 
 
 def run_search(question: str,
@@ -444,8 +442,8 @@ def run_update(max_chunk_size: int,
         store = ManifestStore.load(index_path, max_chunk_size, method)
     except RagError as e:
         print("Something wrong happend loading manifest",
-              f"error: {str(e)}",
-              "\nMake a new Index")
+              f"error: \n {str(e)}",
+              "\nMaking a new Index")
         store = None
 
     map: Optional[Dict[str, NDArray[Any]]] = None

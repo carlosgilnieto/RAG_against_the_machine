@@ -566,5 +566,5 @@ AI tools were used as a support for this project, not as a replacement for under
 - Resolving doubts during implementation, including the manifest/embedding reuse logic and the cache-key design.
 - Creating and reviewing docstrings and this README.
 - Identifying and testing edge cases, including CLI validation and error handling.
+- Generate index.thml
 
-Every AI-generated suggestion was reviewed, tested and adapted by the author. The architecture, implementation choices, benchmark runs and final code were validated locally, and no AI-generated content was included without being understood and checked.
