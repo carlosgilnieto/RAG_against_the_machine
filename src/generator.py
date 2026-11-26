@@ -83,7 +83,7 @@ class Generator():
             )
         except Exception as e:
             raise RagError("Something wrong happend when try to answer "
-                           f"the question. ({e})")
+                           f"the question. ({e})") from e
         else:
             output_ids: List[int] = (generated_ids[0]
                                      [len(model_inputs.input_ids[0]):].

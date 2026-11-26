@@ -278,7 +278,7 @@ class Semantic(BaseIndexer):
         if len(rows) == len(previous_embeddings):
             self.embeddings = np.vstack(rows)
             return
-        # Corpus que hay que volver a sacar
+
         corpus_to_fit = [text
                          for i, text in enumerate(corpus)
                          if previous_embeddings[i] is None]
@@ -291,7 +291,6 @@ class Semantic(BaseIndexer):
                 rows.append(previous)
             else:
                 rows.append(next(new_embeddings))
-        print(f"index {len(encode_embeddings)}/{len(previous_embeddings)}")
         self.embeddings = np.vstack(rows)
 
     def search_batch(self, queries: List[str], k: int) -> List[List[int]]:

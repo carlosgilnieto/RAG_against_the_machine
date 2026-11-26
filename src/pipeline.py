@@ -7,7 +7,9 @@ if TYPE_CHECKING:
     from src.generator import Generator
 
 from src.errors import RagError
-from src.config import PROMPT_VERSION
+from src.config import (PROMPT_VERSION,
+                        MAX_SRCS_CTXT,
+                        MODEL_NAME)
 
 from src.data_models import (MinimalAnswer,
                              MinimalSearchResults,
@@ -77,9 +79,10 @@ def run_index(max_chunk_size: int,
 
 def run_search(question: str,
                k: int,
-               retriever: Retriever,
                no_cache: bool,
                meta: IndexMeta,
+               retriever: Optional[Retriever] = None,
+               index_path: Optional[Path] = None,
                cache_path: Path = Path()
                ) -> Tuple[MinimalSearchResults,
                           str]:
@@ -119,11 +122,17 @@ def run_search(question: str,
                                                model=SourceFile)
                                     if use_cache
                                     else None)
-    cache_msg = "Off"
     if cached is not None:
         sources = cached.sources
         cache_msg = "Hit"
     else:
+        if retriever is None:
+            if index_path is None:
+                raise RagError("run_search needs a retriever "
+                               "or an index_path")
+            from src.index_store import load_index
+            retriever = load_index(index_path)
+
         _validate_int(k, "k",
                       min_value=1, max_value=len(retriever.sources))
         sources = retriever.search(query=question, k=k)
@@ -131,7 +140,7 @@ def run_search(question: str,
             write_cache(key=key,
                         cache_dir=cache_path,
                         model=SourceFile(sources=sources))
-        cache_msg = "Miss" if use_cache else "off"
+        cache_msg = "Miss" if use_cache else "Off"
 
     result = MinimalSearchResults(
         question_id=UnansweredQuestion(question=question).question_id,
@@ -229,9 +238,11 @@ def run_evaluate(student_search_results_path: Path,
 def run_answer(question: str,
                search_results: MinimalSearchResults,
                meta: IndexMeta,
-               generator: 'Generator',
                no_cache: bool,
-               cache_dir: Path = Path()
+               cache_dir: Path = Path(),
+               generator: Optional['Generator'] = None,
+               model_name: str = MODEL_NAME,
+               max_src: int = MAX_SRCS_CTXT
                ) -> Tuple[MinimalAnswer, str]:
     """
     Generate an answer for a single search result.
@@ -256,14 +267,18 @@ def run_answer(question: str,
     """
     from src.data_models import CacheAnswer
 
+    if generator is not None:
+        model_name = generator.model_name
+        max_src = generator.max_src
+
     use_cache = (not no_cache
                  and meta.fingerprint != ""
                  and meta.num_chunks > 0)
 
     key = (make_answer_key(question,
                            search_results.retrieved_sources,
-                           generator.max_src,
-                           generator.model_name,
+                           max_src,
+                           model_name,
                            PROMPT_VERSION)
            if use_cache
            else "")
@@ -278,8 +293,10 @@ def run_answer(question: str,
         answer = cached.answer
         answer_cache_msg = "Hit"
     else:
-        answer = (generator.
-                  generate_answer(search_results))
+        if generator is None:
+            generator = _make_generator(model_name=model_name,
+                                        max_src=max_src)
+        answer = generator.generate_answer(search_results)
 
         if use_cache:
             write_cache(key,
@@ -356,16 +373,16 @@ def run_answer_dataset(
 
     # Fase 2
     answers: List[MinimalAnswer] = []
+    generator: Optional['Generator'] = None
     if any(a is None for a in cached_answers):
-        from src.generator import Generator
-
-        generator = Generator(model_name, max_src)
+        generator = _make_generator(model_name, max_src)
 
     for i, query in enumerate(tqdm(student_sr.search_results,
                                    desc="Generating answers")):
         answer = cached_answers[i]
         if answer is None:
             try:
+                assert generator is not None
                 answer = generator.generate_answer(query)
             except RagError as e:
                 answer = ("Something wrong happend when try "
@@ -474,3 +491,31 @@ def run_update(max_chunk_size: int,
         return classify
     else:
         return None
+
+
+def _make_generator(model_name: str, max_src: int) -> 'Generator':
+    """
+    Build a Generator, converting any loading failure to RagError.
+
+    Args:
+        model_name: Hugging Face model identifier to load.
+        max_src: Maximum number of sources used as context.
+
+    Returns:
+        The loaded generator.
+
+    Raises:
+        RagError: If the dependencies or the model cannot be loaded.
+    """
+    try:
+        from src.generator import Generator
+        return Generator(model_name=model_name, max_src=max_src)
+    except ImportError as e:
+        raise RagError(f"Missing dependency to load the LLM: {e}") from e
+    except OSError as e:
+        raise RagError(f"Cannot load model '{model_name}'. Check the model "
+                       "name, your connection or the local cache "
+                       f"({e})") from e
+    except Exception as e:
+        raise RagError(f"Unexpected error loading model '{model_name}': "
+                       f"{e}") from e

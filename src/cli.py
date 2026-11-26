@@ -120,10 +120,10 @@ def search(question: str,
                       else Path())
 
         t0 = time.perf_counter()
-        retriever = load_index(index_path)
+        # retriever = load_index(index_path)
         sources, msg = run_search(question=question,
                                   k=k,
-                                  retriever=retriever,
+                                  index_path=index_path,
                                   meta=meta,
                                   no_cache=no_cache,
                                   cache_path=cache_path)
@@ -273,13 +273,13 @@ def answer(question: str,
         max_src = _validate_int(max_src, "max_src",
                                 min_value=1, max_value=k)
 
-        retriever = load_index(index_path)
+        # retriever = load_index(index_path)
         t0 = time.perf_counter()
 
         sources, msg = run_search(
             question=question,
             k=k,
-            retriever=retriever,
+            index_path=index_path,
             meta=meta,
             no_cache=no_cache,
             cache_path=cache_path / "search"
@@ -290,17 +290,18 @@ def answer(question: str,
         print(f"Search Cache Status: {msg} | "
               f"{time_format('Search Time', t0, t1)}")
 
-        from src.generator import Generator
+        # from src.generator import Generator
 
-        generator = Generator(model_name=model_name, max_src=max_src)
+        # generator = Generator(model_name=model_name, max_src=max_src)
 
         result, msg = run_answer(
             question=question,
             search_results=sources,
-            generator=generator,
             meta=meta,
             no_cache=no_cache,
-            cache_dir=cache_path
+            cache_dir=cache_path,
+            model_name=model_name,
+            max_src=max_src
         )
 
         write_model(StudentSearchResultsAndAnswer(search_results=[result],
@@ -519,5 +520,5 @@ def time_format(title: str, t0: float, t1: float) -> str:
         value = f"{elapsed:.2f}s"
     else:
         minutes, seconds = divmod(elapsed, 60)
-        value = f"{int(minutes)}:{int(seconds):2d}m"
+        value = f"{int(minutes):2d}:{int(seconds):2d}m"
     return f"{title}: {value}"
