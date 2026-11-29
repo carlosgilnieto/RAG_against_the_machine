@@ -61,6 +61,10 @@ def run_index(max_chunk_size: int,
     from src.files_io import search_files
     from src.data_models import Chunk
 
+    if method not in ["bm25", "semantic", "hybrid"]:
+        raise RagError("invalid index_mode only: "
+                       "BM25 | Semantic | Hybrid")
+
     corpus_paths = search_files(data_path)
     file_chunks = make_chunks(corpus_paths, max_chunk_size)
 
@@ -435,6 +439,10 @@ def run_update(max_chunk_size: int,
     from src.manifest import ManifestStore
     from src.files_io import search_files
     from src.data_models import Chunk
+
+    if method not in ["bm25", "semantic", "hybrid"]:
+        raise RagError("invalid index_mode only: "
+                       "BM25 | Semantic | Hybrid")
 
     corpus_paths = search_files(data_path)
 

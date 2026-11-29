@@ -523,11 +523,11 @@ def expand_identifiers(text: str) -> str:
             continue
         # maxnumseqs | hunyuanmodel
         extras.append("".join(parts).lower())
-        # if len(parts) > 2:
-        #     #   (max, num), (num, seqs) | (hun, yuan) (yuan, model)
-        #     for a, b in zip(parts, parts[1:]):
-        #         #   [maxnum, numseqs] | [hunyuan, yuanmodel]
-        #         extras.append(a.lower() + b.lower())
+        if len(parts) > 2:
+            #   (max, num), (num, seqs) | (hun, yuan) (yuan, model)
+            for a, b in zip(parts, parts[1:]):
+                #   [maxnum, numseqs] | [hunyuan, yuanmodel]
+                extras.append(a.lower() + b.lower())
     if extras == []:
         return text
     return text + " " + " ".join(extras)

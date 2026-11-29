@@ -49,6 +49,25 @@ def _validate_str(value: object, name: str) -> str:
     return value
 
 
+def _validate_bool(value: object, name: str) -> bool:
+    """
+    Validate that a value is a bool.
+
+    Args:
+        value: Value to validate.
+        name: Argument name used in error messages.
+
+    Returns:
+        The validated bool.
+
+    Raises:
+        RagError: If value is not a string or is empty.
+    """
+    if not isinstance(value, bool):
+        raise RagError(f"--{name} use a valid boolean")
+    return value
+
+
 def _validate_question(question: object) -> str:
     """
     Validate a question and convert it to text.
@@ -87,8 +106,11 @@ def _validate_file(path: str) -> Path:
     if not isinstance(path, str) or not path.strip():
         raise RagError("The file path must be a non-empty string")
     file = Path(path)
-    if not file.is_file():
-        raise RagError(f"{path} is not a valid file")
+    try:
+        if not file.is_file():
+            raise RagError(f"{path} is not a valid file")
+    except OSError as e:
+        raise RagError(f"{path} is not a valid file: {e}") from e
     return file
 
 
@@ -115,7 +137,10 @@ def _validate_dir(dir: str, create: bool = False) -> Path:
         if create:
             folder.mkdir(parents=True, exist_ok=True)
     except OSError as e:
-        raise RagError(f"Cannot create directory {dir}: {e}")
-    if not folder.is_dir():
-        raise RagError(f"{dir} is not a directory")
+        raise RagError(f"Cannot create directory {dir}: {e}") from e
+    try:
+        if not folder.is_dir():
+            raise RagError(f"{dir} is not a directory")
+    except OSError as e:
+        raise RagError(f"{dir} is not a valid directory: {e}") from e
     return folder

@@ -31,7 +31,6 @@ data/
 │   ├── sources.json          # one source span per chunk
 │   ├── manifest.json         # per-file state for incremental updates
 │   ├── bm25/                 # BM25 index
-│   ├── tfidf.pkl             # TF-IDF index
 │   └── semantic.npy          # semantic embeddings
 ├── cache/                    # cached search results and answers
 │   ├── search/
@@ -74,7 +73,7 @@ Both commands write `manifest.json`, so `update` can be incremental from the fir
 | Parameter | Value | Description |
 | -----: | ---- | ---- |
 | `--max_chunk_size` | 250–2000 | Defaults to 2000 and accepts values between 250 and 2000. |
-| `--method` | `BM25` / `TF-IDF` / `SEMANTIC` / `HYBRID` | `BM25` is the default. `SEMANTIC` embeds chunks with `sentence-transformers/all-MiniLM-L6-v2`; `HYBRID` builds both that index and BM25 and merges their rankings with RRF. The value is case-insensitive. All methods use the same `search`, `search_dataset` and `evaluate` commands. The embedding model truncates at 256 tokens, so `800` is better for pure `SEMANTIC`; the reported hybrid result uses `2000` (see Performance analysis). |
+| `--method` | `BM25` / `SEMANTIC` / `HYBRID` | `BM25` is the default. `SEMANTIC` embeds chunks with `sentence-transformers/all-MiniLM-L6-v2`; `HYBRID` builds both that index and BM25 and merges their rankings with RRF. The value is case-insensitive. All methods use the same `search`, `search_dataset` and `evaluate` commands. The embedding model truncates at 256 tokens, so `800` is better for pure `SEMANTIC`; the reported hybrid result uses `2000` (see Performance analysis). |
 | `--data_dir` | `<path>` | Corpus directory to index. Defaults to `data/raw/vllm-0.10.1`. |
 | `--index_dir` | `<path>` | Directory where the index is written or read. Defaults to `data/processed/`. |
 
@@ -222,7 +221,7 @@ The code lives in small modules under `src/`:
 | `files_io.py` | Finds corpus files and reads/writes JSON. |
 | `cache.py` | Cache keys, reads, writes and cleanup. |
 | `chunking.py` | Splits Python and Markdown/text files into chunks. |
-| `indexer.py` | BM25, TF-IDF, semantic (`all-MiniLM-L6-v2`) and hybrid indexers; hybrid fuses BM25 + semantic with RRF. |
+| `indexer.py` | BM25, semantic (`all-MiniLM-L6-v2`) and hybrid indexers; hybrid fuses BM25 + semantic with RRF. |
 | `index_store.py` | Saves and loads the index, sources and metadata. |
 | `manifest.py` | Builds, loads and compares the manifest; reuses chunks and embeddings. |
 | `hashing.py` | SHA-256 helpers for files, chunks and index fingerprints. |
@@ -263,8 +262,6 @@ Some branches of a Python file (`else`, `except`, `finally`) are not traversed, 
 *Retrieval is lexical by default, with optional semantic and hybrid indexes.*
 
 **BM25** is the default. The text is tokenized, English stop words are removed, and `bm25s` ranks the chunks. Code identifiers are expanded first: `max_num_seqs` also becomes `maxnumseqs` and `HunYuanModel` becomes `hunyuanmodel`. The same expansion is applied to questions, which makes code easier to match from natural language.
-
-**TF-IDF** is available with `--method TF-IDF`. It uses unigrams and bigrams with cosine similarity. All indexers share the same interface, and the chosen method is stored in the index metadata.
 
 **Semantic** is available with `--method SEMANTIC`. It encodes each indexed chunk with `sentence-transformers/all-MiniLM-L6-v2` and ranks chunks by cosine similarity between the question embedding and the stored chunk embeddings, saved as `data/processed/semantic.npy`. Unlike BM25, it does not expand code identifiers, and the embedding model truncates inputs at 256 tokens, which limits large chunks.
 
@@ -378,7 +375,7 @@ Measured on the public datasets with `k=10`. BM25 and the hybrid result below us
 | Documentation (100 questions) | 0.610 | 0.800 | 0.870 | 0.930 |
 | Code (99 questions) | 0.596 | 0.717 | 0.788 | 0.869 |
 
-Both targets are met: documentation is above 0.80 at 5 and code is above 0.50 at 5. Code is harder because the expected answer is often a few lines inside a large function. With the same chunks, TF-IDF scored about 0.83 on documentation and 0.62 on code, which is why BM25 is the default.
+Both targets are met: documentation is above 0.80 at 5 and code is above 0.50 at 5. Code is harder because the expected answer is often a few lines inside a large function.
 
 ### Semantic embeddings
 
@@ -540,28 +537,22 @@ The answer output follows the `StudentSearchResultsAndAnswer` model and adds an 
 ### References
 
 - Fire: https://google.github.io/python-fire/guide/
-- uv: https://docs.astral.sh/uv/
-- pydantic: https://docs.pydantic.dev/
 - Python `ast` module: https://docs.python.org/3/library/ast.html
-- Python `hashlib` module: https://docs.python.org/3/library/hashlib.html
 - Python `http.server` module: https://docs.python.org/3/library/http.server.html
 - Chunking strategies: https://dev.to/synsun/rag-profundo-estrategias-de-chunking-bases-de-datos-vectoriales-y-optimizacion-2epd
-- scikit-learn `TfidfVectorizer`: https://scikit-learn.org/stable/modules/generated/sklearn.feature_extraction.text.TfidfVectorizer.html
 - TF-IDF and BM25 for RAG: https://www.ai-bites.net/tf-idf-and-bm25-for-rag-a-complete-guide/
 - `bm25s`: https://github.com/xhluca/bm25s
 - Hugging Face Transformers: https://huggingface.co/docs/transformers
 - Qwen3-0.6B model card: https://huggingface.co/Qwen/Qwen3-0.6B
-- SentenceTransformers: https://www.sbert.net/
 - `all-MiniLM-L6-v2` model card: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2
 - Semantic Embedding: https://machinelearningmastery.com/build-semantic-search-with-llm-embeddings/
 - Reciprocal Rank Fusion (RRF): https://machinelearningmastery.com/implementing-hybrid-semantic-lexical-search-in-rag/
-- RRF paper: https://plg.uwaterloo.ca/~gvcormac/cormacksigir09-rrf.pdf
 
 ### AI usage
 
 AI tools were used as a support for this project, not as a replacement for understanding or validation. They helped with:
 
-- Researching concepts and learning them, such as RAG, BM25, TF-IDF, embeddings and Reciprocal Rank Fusion.
+- Researching concepts and learning them, such as RAG, BM25, embeddings and Reciprocal Rank Fusion.
 - Organizing the project structure and deciding where each module belongs.
 - Resolving doubts during implementation, including the manifest/embedding reuse logic and the cache-key design.
 - Creating and reviewing docstrings and this README.

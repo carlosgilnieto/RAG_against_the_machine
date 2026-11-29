@@ -48,12 +48,8 @@ class RagServer(BaseHTTPRequestHandler):
             None. The HTTP response is written to the client.
         """
         if self.path == "/health":
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            body = json.dumps({"status": "ok"}).encode()
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._send_content(json.dumps({"status": "ok"}).encode(),
+                               "applitacion/json")
         elif self.path in ("/", "/index.html"):
             import os
             page_path = os.path.join(
@@ -207,11 +203,14 @@ class RagServer(BaseHTTPRequestHandler):
         Returns:
             None. The response is written to the client.
         """
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
 
 if __name__ == "__main__":

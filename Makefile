@@ -75,4 +75,4 @@ clean-venv: clean-uv-cache
 	@echo "$(OK)Deleted .venv$(RESET)"
 
 
-.PHONY = run install lint lint-strcit clean debug clean-all clean.files clean-uv-cache clean-venv
+.PHONY = run install lint lint-strict clean debug clean-all clean.files clean-uv-cache clean-venv

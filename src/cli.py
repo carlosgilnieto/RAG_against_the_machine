@@ -7,6 +7,7 @@ from pathlib import Path
 from src.errors import RagError
 from src.validation import (_validate_int,
                             _validate_str,
+                            _validate_bool,
                             _validate_file,
                             _validate_dir,
                             _validate_question)
@@ -101,10 +102,12 @@ def search(question: str,
             fails.
     """
     from src.pipeline import run_search
-    from src.index_store import load_index
     try:
         question = _validate_question(question)
         question = _validate_str(question, "question")
+        index_path = _validate_dir(index_dir)
+        save_path = _validate_dir(save_dir, True)
+        no_cache = _validate_bool(no_cache, "no_cache")
 
         meta = read_model(_validate_file(index_dir + "/meta.json"),
                           IndexMeta)
@@ -112,8 +115,6 @@ def search(question: str,
             _validate_int(k, "k",
                           min_value=1, max_value=meta.num_chunks)
 
-        index_path = _validate_dir(index_dir)
-        save_path = _validate_dir(save_dir, True)
         cache_path = (_validate_dir(str(Path(cache_dir) / "search"),
                                     True)
                       if not no_cache
@@ -257,7 +258,6 @@ def answer(question: str,
         FireError: If the arguments are invalid or the answer
             cannot be generated.
     """
-    from src.index_store import load_index
     from src.pipeline import run_search, run_answer
 
     try:
@@ -271,6 +271,7 @@ def answer(question: str,
         question = _validate_str(question, "question")
         max_src = _validate_int(max_src, "max_src",
                                 min_value=1, max_value=k)
+        no_cache = _validate_bool(no_cache, "noi_cache")
 
         t0 = time.perf_counter()
 
@@ -391,16 +392,17 @@ def open_server(port: int = 8000,
     from src.index_store import load_index
 
     try:
+        port = _validate_int(port, "port", 0, 65535)
         index_path = _validate_dir(index_dir)
         meta_path = _validate_file(str(index_path / "meta.json"))
         meta = read_model(meta_path, IndexMeta)
-    except RagError:
-        print("Index miss, make index before")
+    except RagError as e:
+        raise FireError(str(e)) from e
         return
     try:
         retriever = load_index(index_path)
     except RagError as e:
-        print(str(e))
+        raise FireError(str(e)) from e
         return
     server_adress = ("127.0.0.1", port)
 
@@ -509,10 +511,10 @@ def time_format(title: str, t0: float, t1: float) -> str:
     """
     elapsed = t1 - t0
     if elapsed < 0.1:
-        value = f"{elapsed * 1000:.2f}ms"
+        value = f"{elapsed * 1000:.02f}ms"
     elif elapsed < 60:
-        value = f"{elapsed:.2f}s"
+        value = f"{elapsed:.02f}s"
     else:
         minutes, seconds = divmod(elapsed, 60)
-        value = f"{int(minutes):2d}:{int(seconds):2d}m"
+        value = f"{int(minutes):02d}:{int(seconds):02d}m"
     return f"{title}: {value}"
